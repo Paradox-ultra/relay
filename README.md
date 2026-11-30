@@ -1,39 +1,60 @@
-# Relay
+<p align="center"><img src="docs/icon.png" width="96" alt="Relay icon"></p>
 
-Forwards calls and SMS from this phone to your other phone. One switch, optional "only while charging" mode.
+<h1 align="center">Relay</h1>
 
-- Android 14+ (minSdk 34). Pure Kotlin, so it works on 32-bit and 64-bit phones.
-- Jetpack Compose UI with a soft, neutral palette. Follows light/dark mode.
+<p align="center">Forward calls and SMS from one Android phone to another. One switch.</p>
+
+<p align="center"><a href="https://github.com/Paradox-ultra/relay/releases/latest"><b>Download the latest APK</b></a></p>
+
+---
+
+Carry one phone and leave the other at home or on the charger. Relay forwards that phone's calls and texts to the one you carry.
+
+## Features
+
+- **One switch:** turn it on and calls and messages go to your other number. Turn it off and they come back.
+- **Only while charging:** optionally, forwarding switches on when the phone is plugged in and off when it's unplugged.
+- **Saved numbers:** keep several destinations, each with an optional name, and pick one before you start.
+- **Tap to stop:** tap the notification to turn forwarding off without opening the app.
+- **Dual SIM:** choose which SIM's calls get forwarded.
+- **Light and dark:** a quiet interface that follows the system theme.
+- **Small and native:** about 1.7 MB, written in Kotlin with Jetpack Compose, with no ads, analytics or network access.
+
+## Requirements
+
+- Android 14 or newer, on 32-bit or 64-bit phones.
+- A carrier that supports call forwarding. Tested on Jio (VoLTE) with a Samsung phone.
 
 ## How it works
 
-| Piece | What it does |
+| | |
 |---|---|
-| **Calls** | Sends your carrier's call-forwarding code (`**21*number#` on, `##21#` off) through the system phone stack on the SIM you pick. The carrier then forwards every call, even if this phone is off. |
-| **Messages** | A receiver catches each incoming SMS and resends it to your other number as `sender:\nmessage`. |
-| **Only while charging** | A foreground service watches the charger. Plug in and forwarding turns on. Unplug and it turns off (with a 4 s debounce). |
-| **Switch off** | Sends the off code and stops relaying SMS. |
+| **Calls** | Relay sends the standard GSM code (`**21*number#` to turn on, `##21#` to turn off) with `TelephonyManager.sendUssdRequest`. The phone's telephony stack handles it the same way as the call-forwarding screen in Settings, so the carrier does the forwarding and it keeps working even if the phone is off. |
+| **Messages** | A broadcast receiver picks up each incoming SMS and resends it to the selected number as `sender:\nmessage`. |
+| **Charging mode** | A foreground service watches charger connect and disconnect events, with a 4-second debounce. |
 
-Codes are only sent when the state actually changes, so you won't get repeated carrier popups.
+Relay only sends a code when the forwarding state actually changes.
+
+## Install
+
+1. Download `Relay.apk` from [Releases](https://github.com/Paradox-ultra/relay/releases/latest) and install it.
+2. Grant Phone and SMS access. If the SMS permission is greyed out, open **App info → ⋮ → Allow restricted settings** and try again.
+3. Tap **Keep running** in the app so the system doesn't pause it in the background.
 
 ## Build
 
-**Easiest:** push this folder to a GitHub repo. The included workflow (`.github/workflows/build.yml`) builds `Relay-apk` and you download it from the Actions tab.
+```bash
+./gradlew assembleRelease
+```
 
-**Locally:** open the folder in Android Studio and run it, or use `./gradlew assembleRelease`.
-The APK ends up in `app/build/outputs/apk/release/`.
+Every push builds an APK with GitHub Actions and publishes it as a release. Release builds are signed with the debug key, so use your own key if you distribute it.
 
-The release build is signed with the debug key so it installs directly. Use your own key before you publish it.
+## Good to know
 
-## First run
+- Forwarded texts are sent as normal SMS from your plan.
+- Call forwarding is stored on the carrier's side. If you uninstall Relay while forwarding is on, dial `##21#` to clear it.
+- Your phone may show its own "Forwarding all calls" notification. That notification comes from the system, and you can hide it by long-pressing it.
 
-1. Enter your other number and turn the switch on. Allow Phone and SMS access when asked.
-2. Tap **Keep running** so the system doesn't pause Relay (this matters on Xiaomi, Realme, Oppo and Vivo).
-3. If SMS permission is greyed out (a sideloading restriction), go to App info, tap ⋮, choose **Allow restricted settings**, and then grant it.
+## License
 
-## Notes
-
-- **Carrier codes:** Standard (`**21*number#` / `##21#`) is the code Relay sends. Your phone turns it into the same request its call settings send. Jio's `*401` code is dialled as a normal call and doesn't set forwarding, so it isn't offered.
-- Forwarded SMS are normal outgoing texts, so your plan's SMS rates apply.
-- Forwarding is stored on the carrier side. If you uninstall while it's on, dial `##21#` (or `*402` on Jio) to clear it.
-- OTP verification of the destination number isn't included in this version.
+[MIT](LICENSE)
