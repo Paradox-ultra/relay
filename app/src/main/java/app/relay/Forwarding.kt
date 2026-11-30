@@ -80,11 +80,12 @@ object Forwarding {
             return
         }
         if (p.appliedCalls && p.appliedSim != s.simId) clear(ctx, p)
-        if (!p.appliedCalls || p.appliedNumber != number) {
-            val code = p.onTemplate.replace("{n}", number)
+        val code = p.onTemplate.replace("{n}", number)
+        if (!p.appliedCalls || p.appliedNumber != number || p.appliedOn != code) {
             if (dial(ctx, code, s.simId)) {
                 p.appliedCalls = true
                 p.appliedNumber = number
+                p.appliedOn = code
                 p.appliedSim = s.simId
                 p.appliedOff = p.offTemplate
                 p.log("Calls forwarding to $number")

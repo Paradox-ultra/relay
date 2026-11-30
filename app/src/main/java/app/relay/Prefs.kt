@@ -8,7 +8,6 @@ import java.time.format.DateTimeFormatter
 /** Carrier codes. {n} is replaced with the destination number. */
 enum class CodeStyle(val label: String, val on: String, val off: String) {
     STANDARD("Standard", "**21*{n}#", "##21#"),
-    JIO("Jio", "*401*{n}", "*402"),
     CUSTOM("Custom", "", ""),
 }
 
@@ -82,6 +81,10 @@ class Prefs(context: Context) {
     var appliedSim: String
         get() = sp.getString("appliedSim", "") ?: ""
         set(v) { sp.edit().putString("appliedSim", v).apply() }
+
+    var appliedOn: String
+        get() = sp.getString("appliedOn", "") ?: ""
+        set(v) { sp.edit().putString("appliedOn", v).apply() }
 
     var appliedOff: String
         get() = sp.getString("appliedOff", "") ?: ""
