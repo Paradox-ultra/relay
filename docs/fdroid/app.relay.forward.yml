@@ -1,0 +1,25 @@
+Categories:
+  - Phone & SMS
+License: MIT
+AuthorName: Chinmay Shastry
+SourceCode: https://github.com/Paradox-ultra/relay
+IssueTracker: https://github.com/Paradox-ultra/relay/issues
+Changelog: https://github.com/Paradox-ultra/relay/releases
+
+AutoName: Relay
+
+RepoType: git
+Repo: https://github.com/Paradox-ultra/relay.git
+
+Builds:
+  - versionName: 1.4.1
+    versionCode: 6
+    commit: v1.4.1
+    subdir: app
+    gradle:
+      - yes
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 1.4.1
+CurrentVersionCode: 6

@@ -1,0 +1,4 @@
+• Save several numbers and pick one before turning on
+• Tap the notification to turn forwarding off
+• New call-forwarding icon
+• Forwarding codes are sent directly instead of opening the dialer

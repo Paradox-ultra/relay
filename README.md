@@ -55,6 +55,10 @@ Every push builds an APK with GitHub Actions and publishes it as a release. Rele
 - Call forwarding is stored on the carrier's side. If you uninstall Relay while forwarding is on, dial `##21#` to clear it.
 - Your phone may show its own "Forwarding all calls" notification. That notification comes from the system, and you can hide it by long-pressing it.
 
+## Privacy
+
+Relay has no internet access and collects nothing. See [PRIVACY.md](PRIVACY.md).
+
 ## License
 
 [MIT](LICENSE)

@@ -12,8 +12,8 @@ android {
         applicationId = "app.relay.forward"
         minSdk = 34          // Android 14+
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.4.1"
         // Pure Kotlin, no native code: runs on 32-bit (armeabi-v7a) and 64-bit phones alike.
     }
 
@@ -22,8 +22,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key so the APK installs directly. Swap for your own key before publishing.
-            signingConfig = signingConfigs.getByName("debug")
+            // CI passes -PdebugSign so the GitHub APK installs directly.
+            // F-Droid builds unsigned and signs with its own key.
+            if (project.hasProperty("debugSign")) signingConfig = signingConfigs.getByName("debug")
         }
     }
 

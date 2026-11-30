@@ -1,0 +1,24 @@
+Carry one phone and leave the other at home or on the charger. Relay forwards that phone's calls and texts to the one you carry.
+
+<b>Features</b>
+<ul>
+<li><b>One switch:</b> turn it on and calls and messages go to your other number. Turn it off and they come back.</li>
+<li><b>Only while charging:</b> optionally, forwarding switches on when the phone is plugged in and off when it's unplugged.</li>
+<li><b>Saved numbers:</b> keep several destinations, each with an optional name, and pick one before you start.</li>
+<li><b>Tap to stop:</b> tap the notification to turn forwarding off without opening the app.</li>
+<li><b>Dual SIM:</b> choose which SIM's calls get forwarded.</li>
+<li>A quiet interface that follows your light or dark theme.</li>
+</ul>
+
+<b>How it works</b>
+Calls are forwarded by your carrier, using the standard call-forwarding code (**21*number#), so forwarding keeps working even if this phone is off. Each incoming SMS is resent to your chosen number as a normal text, with the sender's number at the top.
+
+<b>Private by design</b>
+Relay has no internet permission, no ads, no analytics and no accounts. Your saved numbers stay on your phone.
+
+<b>Good to know</b>
+<ul>
+<li>Requires Android 14 or newer and a carrier that supports call forwarding.</li>
+<li>Forwarded texts are sent as normal SMS from your plan.</li>
+<li>If you uninstall Relay while forwarding is on, dial ##21# to clear it.</li>
+</ul>
