@@ -33,7 +33,7 @@ The release build is signed with the debug key so it installs directly. Use your
 
 ## Notes
 
-- **Carrier codes:** Standard (`**21*number#` / `##21#`) works on Jio, Airtel, Vi and BSNL. Your phone turns it into the same request its call settings send. Jio's `*401` code is dialled as a normal call and doesn't set forwarding, so it isn't offered.
+- **Carrier codes:** Standard (`**21*number#` / `##21#`) is the code Relay sends. Your phone turns it into the same request its call settings send. Jio's `*401` code is dialled as a normal call and doesn't set forwarding, so it isn't offered.
 - Forwarded SMS are normal outgoing texts, so your plan's SMS rates apply.
 - Forwarding is stored on the carrier side. If you uninstall while it's on, dial `##21#` (or `*402` on Jio) to clear it.
 - OTP verification of the destination number isn't included in this version.
