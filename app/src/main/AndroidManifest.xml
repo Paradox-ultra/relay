@@ -52,6 +52,10 @@
         </receiver>
 
         <receiver
+            android:name=".StopReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".BootReceiver"
             android:exported="true">
             <intent-filter>

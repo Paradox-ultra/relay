@@ -51,7 +51,7 @@ object Forwarding {
         ).joinToString(" & ").replaceFirstChar { it.uppercase() }.ifEmpty { "Nothing selected" }
         return when {
             !s.enabled -> Status("Off", "Everything rings here.", false)
-            isLive(s, charging) -> Status("Forwarding", "$what → ${clean(s.number)}", true)
+            isLive(s, charging) -> Status("Forwarding", "$what → ${s.label}", true)
             else -> Status("Standing by", "Starts when this phone is charging.", false)
         }
     }

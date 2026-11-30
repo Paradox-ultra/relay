@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -77,6 +78,11 @@ class RelayService : Service() {
 
     private fun notification(): Notification {
         val s = Forwarding.status(Prefs(this).snapshot(), Forwarding.isCharging(this))
+        val stop = PendingIntent.getBroadcast(
+            this, 1,
+            Intent(this, StopReceiver::class.java).setAction(StopReceiver.ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
         val open = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -85,8 +91,9 @@ class RelayService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(s.title)
-            .setContentText(s.detail)
-            .setContentIntent(open)
+            .setContentText("${s.detail}  ·  Tap to turn off")
+            .setContentIntent(stop)
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat), "Open Relay", open).build())
             .setOngoing(true)
             .setShowWhen(false)
             .build()

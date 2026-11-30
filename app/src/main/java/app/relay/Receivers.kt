@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import android.provider.Telephony
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
@@ -48,5 +50,20 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED ->
                 if (Prefs(ctx).enabled) runCatching { RelayService.start(ctx) }
         }
+    }
+}
+
+/** Notification tap: turns forwarding off without opening the app. */
+class StopReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action != ACTION_STOP) return
+        val pending = goAsync()
+        Forwarding.turnOff(ctx)
+        // Stay alive briefly so the carrier's reply can be logged.
+        Handler(Looper.getMainLooper()).postDelayed({ pending.finish() }, 6000)
+    }
+
+    companion object {
+        const val ACTION_STOP = "app.relay.action.STOP"
     }
 }

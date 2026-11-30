@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -119,7 +120,13 @@ fun RelayScreen() {
         if (sims.isNotEmpty() && sims.none { it.id == prefs.simId }) prefs.simId = sims.first().id
     }
 
-    var number by remember { mutableStateOf(prefs.number) }
+    // First run after update: keep the existing number as a saved entry.
+    LaunchedEffect(Unit) {
+        if (prefs.saved.isEmpty() && prefs.number.isNotBlank()) prefs.saved = listOf(Saved("", prefs.number))
+    }
+    var adding by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+    var newNumber by remember { mutableStateOf("") }
     var customOn by remember { mutableStateOf(prefs.customOn) }
     var customOff by remember { mutableStateOf(prefs.customOff) }
     var hint by remember { mutableStateOf<String?>(null) }
@@ -139,7 +146,7 @@ fun RelayScreen() {
 
     fun setOn(on: Boolean) {
         if (!on) { hint = null; Forwarding.turnOff(ctx); return }
-        if (Forwarding.clean(number).length < 6) { hint = "Add the number to forward to."; return }
+        if (Forwarding.clean(p.number).length < 6) { hint = "Add a number and pick it first."; return }
         if (p.codeStyle == CodeStyle.CUSTOM && (!customOn.contains("{n}") || customOff.isBlank())) {
             hint = "Set both custom codes. The on code needs {n}."; return
         }
@@ -217,35 +224,61 @@ fun RelayScreen() {
         }
 
         Section("Forward to") {
-            val fieldColor = if (locked) cs.onSurfaceVariant else cs.onSurface
-            BasicTextField(
-                value = number,
-                onValueChange = { v ->
-                    number = v.filter { it.isDigit() || it == '+' || it == ' ' }.take(20)
-                    prefs.number = number
-                    hint = null
-                },
-                enabled = !locked,
-                singleLine = true,
-                textStyle = TextStyle(fontSize = 22.sp, color = fieldColor, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp),
-                cursorBrush = SolidColor(cs.primary),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                modifier = Modifier.fillMaxWidth(),
-                decorationBox = { inner ->
-                    Box {
-                        if (number.isEmpty()) {
-                            Text("+91 98765 43210", fontSize = 22.sp, color = cs.onSurfaceVariant.copy(alpha = 0.45f))
-                        }
-                        inner()
+            p.saved.forEachIndexed { i, entry ->
+                if (i > 0) Line()
+                SavedRow(
+                    entry = entry,
+                    selected = Forwarding.sameNumber(entry.number, p.number),
+                    enabled = !locked,
+                    onSelect = { prefs.number = entry.number; hint = null },
+                    onDelete = {
+                        val rest = prefs.saved.filterIndexed { j, _ -> j != i }
+                        prefs.saved = rest
+                        if (Forwarding.sameNumber(entry.number, prefs.number)) prefs.number = rest.firstOrNull()?.number ?: ""
+                    },
+                )
+            }
+            if (!locked) {
+                if (p.saved.isNotEmpty()) Line()
+                if (adding) {
+                    Spacer(Modifier.height(6.dp))
+                    InputField(newName, "Name (optional)", KeyboardType.Text) { newName = it.take(24) }
+                    Spacer(Modifier.height(8.dp))
+                    InputField(newNumber, "+91 98765 43210", KeyboardType.Phone) {
+                        newNumber = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(20)
                     }
-                },
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                if (locked) "Turn off to edit." else "Your other phone.",
-                color = cs.onSurfaceVariant,
-                fontSize = 12.sp,
-            )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Chip("Cancel", filled = false, modifier = Modifier.weight(1f)) {
+                            adding = false; newName = ""; newNumber = ""
+                        }
+                        Chip("Save", filled = true, modifier = Modifier.weight(1f)) {
+                            val num = Forwarding.clean(newNumber)
+                            if (num.length >= 6) {
+                                prefs.saved = prefs.saved.filterNot { Forwarding.sameNumber(it.number, num) } +
+                                    Saved(newName.trim(), num)
+                                prefs.number = num
+                                adding = false; newName = ""; newNumber = ""; hint = null
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                } else {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { adding = true }
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("+", color = cs.primary, fontSize = 20.sp, modifier = Modifier.width(34.dp))
+                        Text("Add number", color = cs.primary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(6.dp))
+                Text("Turn off to change.", color = cs.onSurfaceVariant, fontSize = 12.sp)
+            }
         }
 
         if (sims.size > 1) {
@@ -319,6 +352,82 @@ fun RelayScreen() {
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
         )
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun SavedRow(entry: Saved, selected: Boolean, enabled: Boolean, onSelect: () -> Unit, onDelete: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled || selected) 1f else 0.5f)
+            .clickable(enabled = enabled, interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onSelect)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val ring by animateColorAsState(if (selected) cs.primary else cs.outlineVariant, label = "ring")
+        Box(
+            Modifier.size(22.dp).clip(CircleShape).border(2.dp, ring, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) Box(Modifier.size(10.dp).clip(CircleShape).background(cs.primary))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(entry.title, color = cs.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            if (entry.name.isNotBlank()) Text(entry.number, color = cs.onSurfaceVariant, fontSize = 13.sp)
+        }
+        if (enabled) {
+            Text(
+                "×",
+                color = cs.onSurfaceVariant,
+                fontSize = 22.sp,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onDelete)
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun InputField(value: String, placeholder: String, type: KeyboardType, onChange: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        textStyle = TextStyle(fontSize = 16.sp, color = cs.onSurface),
+        cursorBrush = SolidColor(cs.primary),
+        keyboardOptions = KeyboardOptions(keyboardType = type),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(cs.background)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        decorationBox = { inner ->
+            Box {
+                if (value.isEmpty()) Text(placeholder, fontSize = 16.sp, color = cs.onSurfaceVariant.copy(alpha = 0.6f))
+                inner()
+            }
+        },
+    )
+}
+
+@Composable
+private fun Chip(label: String, filled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (filled) cs.primary else cs.background)
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = if (filled) cs.onPrimary else cs.onSurfaceVariant, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }
 

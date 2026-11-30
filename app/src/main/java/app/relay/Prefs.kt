@@ -11,6 +11,10 @@ enum class CodeStyle(val label: String, val on: String, val off: String) {
     CUSTOM("Custom", "", ""),
 }
 
+data class Saved(val name: String, val number: String) {
+    val title: String get() = name.ifBlank { number }
+}
+
 data class Snap(
     val enabled: Boolean,
     val number: String,
@@ -22,7 +26,13 @@ data class Snap(
     val customOn: String,
     val customOff: String,
     val lastEvent: String,
-)
+    val saved: List<Saved>,
+) {
+    /** Name of the selected destination if it's saved with one, otherwise the number. */
+    val label: String
+        get() = saved.firstOrNull { Forwarding.sameNumber(it.number, number) }?.name?.ifBlank { null }
+            ?: Forwarding.clean(number)
+}
 
 class Prefs(context: Context) {
     val sp: SharedPreferences =
@@ -70,6 +80,17 @@ class Prefs(context: Context) {
     val offTemplate: String get() = if (codeStyle == CodeStyle.CUSTOM) customOff else codeStyle.off
 
     // What we last told the carrier, so codes are only sent when something changes.
+    /** Saved destinations, one per line as "name|number". */
+    var saved: List<Saved>
+        get() = (sp.getString("saved", "") ?: "").lines().filter { it.isNotBlank() }.map {
+            val i = it.indexOf('|')
+            if (i < 0) Saved("", it) else Saved(it.substring(0, i), it.substring(i + 1))
+        }
+        set(v) {
+            val text = v.joinToString("\n") { it.name.replace('|', ' ').replace('\n', ' ') + "|" + it.number }
+            sp.edit().putString("saved", text).apply()
+        }
+
     var appliedCalls: Boolean
         get() = sp.getBoolean("appliedCalls", false)
         set(v) { sp.edit().putBoolean("appliedCalls", v).apply() }
@@ -100,6 +121,6 @@ class Prefs(context: Context) {
 
     fun snapshot() = Snap(
         enabled, number, chargingOnly, forwardCalls, forwardSms,
-        simId, codeStyle, customOn, customOff, lastEvent,
+        simId, codeStyle, customOn, customOff, lastEvent, saved,
     )
 }
