@@ -9,10 +9,14 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 
 data class Status(val title: String, val detail: String, val live: Boolean)
 
@@ -102,7 +106,12 @@ object Forwarding {
         }
     }
 
-    /** Sends an MMI/carrier code through the system dialer stack, on the chosen SIM. */
+    /**
+     * Sends a carrier code on the chosen SIM.
+     * Codes like **21*n# go through TelephonyManager.sendUssdRequest, which the phone's
+     * telephony stack parses as a supplementary-service request (the same path Call settings use).
+     * Placing them as a call from a third-party app only opens the dialer.
+     */
     @SuppressLint("MissingPermission")
     private fun dial(ctx: Context, code: String, simId: String): Boolean {
         val p = Prefs(ctx)
@@ -110,11 +119,28 @@ object Forwarding {
         if (ctx.checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
             p.log("Phone permission missing"); return false
         }
-        val tm = ctx.getSystemService(TelecomManager::class.java)
-        val extras = Bundle()
-        Sims.handle(ctx, simId)?.let { extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, it) }
+        val handle = Sims.handle(ctx, simId)
+        val isServiceCode = (code.startsWith("*") || code.startsWith("#")) && code.endsWith("#")
         return try {
-            tm.placeCall(Uri.fromParts("tel", code, null), extras)
+            if (isServiceCode) {
+                var tm = ctx.getSystemService(TelephonyManager::class.java)
+                if (handle != null) {
+                    val subId = tm.getSubscriptionId(handle)
+                    if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) tm = tm.createForSubscriptionId(subId)
+                }
+                tm.sendUssdRequest(code, object : TelephonyManager.UssdResponseCallback() {
+                    override fun onReceiveUssdResponse(t: TelephonyManager, request: String, response: CharSequence) {
+                        if (response.isNotBlank()) p.log("Carrier: ${response.toString().take(60)}")
+                    }
+                    override fun onReceiveUssdResponseFailed(t: TelephonyManager, request: String, failureCode: Int) {
+                        p.log("Carrier didn't confirm the code ($failureCode)")
+                    }
+                }, Handler(Looper.getMainLooper()))
+            } else {
+                val extras = Bundle()
+                handle?.let { extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, it) }
+                ctx.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", code, null), extras)
+            }
             true
         } catch (e: Exception) {
             p.log("Couldn't send carrier code")
