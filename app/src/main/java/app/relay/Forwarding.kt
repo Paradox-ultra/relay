@@ -1,0 +1,185 @@
+package app.relay
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
+
+data class Status(val title: String, val detail: String, val live: Boolean)
+
+object Forwarding {
+
+    fun clean(n: String) = n.filter { it.isDigit() || it == '+' }
+
+    fun sameNumber(a: String, b: String): Boolean {
+        val x = a.filter(Char::isDigit).takeLast(10)
+        val y = b.filter(Char::isDigit).takeLast(10)
+        return x.isNotEmpty() && x == y
+    }
+
+    fun isCharging(ctx: Context): Boolean {
+        val i = ctx.applicationContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            ?: return false
+        return i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+    }
+
+    fun isLive(s: Snap, charging: Boolean) =
+        s.enabled && clean(s.number).length >= 6 && (!s.chargingOnly || charging)
+
+    fun smsLive(ctx: Context): Boolean {
+        val s = Prefs(ctx).snapshot()
+        return s.forwardSms && isLive(s, isCharging(ctx))
+    }
+
+    fun status(s: Snap, charging: Boolean): Status {
+        val what = listOfNotNull(
+            "calls".takeIf { s.forwardCalls },
+            "messages".takeIf { s.forwardSms },
+        ).joinToString(" & ").replaceFirstChar { it.uppercase() }.ifEmpty { "Nothing selected" }
+        return when {
+            !s.enabled -> Status("Off", "Everything rings here.", false)
+            isLive(s, charging) -> Status("Forwarding", "$what → ${clean(s.number)}", true)
+            else -> Status("Standing by", "Starts when this phone is charging.", false)
+        }
+    }
+
+    fun turnOn(ctx: Context) {
+        val p = Prefs(ctx)
+        p.enabled = true
+        p.log("Turned on")
+        RelayService.start(ctx)
+    }
+
+    fun turnOff(ctx: Context) {
+        val p = Prefs(ctx)
+        p.enabled = false
+        reconcile(ctx)
+        if (!p.appliedCalls) p.log("Turned off")
+        RelayService.stop(ctx)
+    }
+
+    /** Brings carrier call forwarding in line with what the settings say it should be. */
+    @Synchronized
+    fun reconcile(ctx: Context) {
+        val p = Prefs(ctx)
+        val s = p.snapshot()
+        val number = clean(s.number)
+        val want = s.forwardCalls && isLive(s, isCharging(ctx))
+
+        if (!want) {
+            if (p.appliedCalls) clear(ctx, p)
+            return
+        }
+        if (p.appliedCalls && p.appliedSim != s.simId) clear(ctx, p)
+        if (!p.appliedCalls || p.appliedNumber != number) {
+            val code = p.onTemplate.replace("{n}", number)
+            if (dial(ctx, code, s.simId)) {
+                p.appliedCalls = true
+                p.appliedNumber = number
+                p.appliedSim = s.simId
+                p.appliedOff = p.offTemplate
+                p.log("Calls forwarding to $number")
+            }
+        }
+    }
+
+    private fun clear(ctx: Context, p: Prefs) {
+        val off = p.appliedOff.ifBlank { p.offTemplate }
+        if (dial(ctx, off, p.appliedSim)) {
+            p.appliedCalls = false
+            p.appliedNumber = ""
+            p.log("Call forwarding cleared")
+        }
+    }
+
+    /** Sends an MMI/carrier code through the system dialer stack, on the chosen SIM. */
+    @SuppressLint("MissingPermission")
+    private fun dial(ctx: Context, code: String, simId: String): Boolean {
+        val p = Prefs(ctx)
+        if (code.isBlank()) { p.log("No carrier code set"); return false }
+        if (ctx.checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            p.log("Phone permission missing"); return false
+        }
+        val tm = ctx.getSystemService(TelecomManager::class.java)
+        val extras = Bundle()
+        Sims.handle(ctx, simId)?.let { extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, it) }
+        return try {
+            tm.placeCall(Uri.fromParts("tel", code, null), extras)
+            true
+        } catch (e: Exception) {
+            p.log("Couldn't send carrier code")
+            false
+        }
+    }
+}
+
+data class Sim(val id: String, val label: String)
+
+object Sims {
+    @SuppressLint("MissingPermission")
+    fun list(ctx: Context): List<Sim> = try {
+        val tm = ctx.getSystemService(TelecomManager::class.java)
+        tm.callCapablePhoneAccounts.mapIndexed { i, h ->
+            val label = tm.getPhoneAccount(h)?.label?.toString()?.takeIf { it.isNotBlank() }
+            Sim(h.id, label ?: "SIM ${i + 1}")
+        }
+    } catch (e: SecurityException) {
+        emptyList()
+    }
+
+    @SuppressLint("MissingPermission")
+    fun handle(ctx: Context, id: String): PhoneAccountHandle? = try {
+        val all = ctx.getSystemService(TelecomManager::class.java).callCapablePhoneAccounts
+        all.firstOrNull { it.id == id } ?: all.singleOrNull()
+    } catch (e: SecurityException) {
+        null
+    }
+}
+
+object Perms {
+    val required = listOf(
+        Manifest.permission.CALL_PHONE,
+        Manifest.permission.READ_PHONE_STATE,
+        Manifest.permission.RECEIVE_SMS,
+        Manifest.permission.SEND_SMS,
+    )
+
+    fun missing(ctx: Context) =
+        required.filter { ctx.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+
+    fun toRequest(ctx: Context): Array<String> =
+        (required + Manifest.permission.POST_NOTIFICATIONS)
+            .filter { ctx.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+            .toTypedArray()
+}
+
+object SystemSettings {
+    fun batteryUnrestricted(ctx: Context) =
+        ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+
+    @SuppressLint("BatteryLife")
+    fun requestBattery(ctx: Context) {
+        try {
+            ctx.startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
+            )
+        } catch (e: Exception) {
+            ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
+    }
+
+    fun openAppInfo(ctx: Context) {
+        ctx.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+        )
+    }
+}

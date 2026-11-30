@@ -1,0 +1,107 @@
+package app.relay
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.content.ContextCompat
+
+/**
+ * Runs while Relay is on. Watches the charger and keeps the carrier forwarding state in sync.
+ */
+class RelayService : Service() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val recheck = Runnable {
+        Forwarding.reconcile(this)
+        refresh()
+    }
+
+    private val power = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            // Debounce: loose cables can flap connect/disconnect.
+            handler.removeCallbacks(recheck)
+            handler.postDelayed(recheck, 4000)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "Forwarding status", NotificationManager.IMPORTANCE_LOW)
+        )
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }
+        ContextCompat.registerReceiver(this, power, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        try {
+            startForeground(NOTIF_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } catch (e: Exception) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!Prefs(this).enabled) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        Forwarding.reconcile(this)
+        refresh()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(recheck)
+        runCatching { unregisterReceiver(power) }
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun refresh() {
+        getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification())
+    }
+
+    private fun notification(): Notification {
+        val s = Forwarding.status(Prefs(this).snapshot(), Forwarding.isCharging(this))
+        val open = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(s.title)
+            .setContentText(s.detail)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .build()
+    }
+
+    companion object {
+        private const val CHANNEL = "relay"
+        private const val NOTIF_ID = 21
+
+        fun start(ctx: Context) {
+            ContextCompat.startForegroundService(ctx, Intent(ctx, RelayService::class.java))
+        }
+
+        fun stop(ctx: Context) {
+            ctx.stopService(Intent(ctx, RelayService::class.java))
+        }
+    }
+}

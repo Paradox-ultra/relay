@@ -1,0 +1,500 @@
+package app.relay
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { RelayTheme { RelayScreen() } }
+    }
+}
+
+@Composable
+fun RelayScreen() {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val prefs = remember { Prefs(ctx) }
+
+    // Re-read settings whenever they change (from UI, service or SMS receiver).
+    var tick by remember { mutableIntStateOf(0) }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> tick++ }
+        prefs.sp.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.sp.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val p = remember(tick) { prefs.snapshot() }
+
+    var charging by remember { mutableStateOf(Forwarding.isCharging(ctx)) }
+    DisposableEffect(Unit) {
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                charging = i.action == Intent.ACTION_POWER_CONNECTED
+            }
+        }
+        val f = IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }
+        ContextCompat.registerReceiver(ctx, r, f, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { ctx.unregisterReceiver(r) }
+    }
+
+    var missing by remember { mutableStateOf(Perms.missing(ctx)) }
+    var sims by remember { mutableStateOf(Sims.list(ctx)) }
+    var batteryOk by remember { mutableStateOf(SystemSettings.batteryUnrestricted(ctx)) }
+    LifecycleResumeEffect(Unit) {
+        missing = Perms.missing(ctx)
+        sims = Sims.list(ctx)
+        batteryOk = SystemSettings.batteryUnrestricted(ctx)
+        charging = Forwarding.isCharging(ctx)
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(sims) {
+        if (sims.isNotEmpty() && sims.none { it.id == prefs.simId }) prefs.simId = sims.first().id
+    }
+
+    var number by remember { mutableStateOf(prefs.number) }
+    var customOn by remember { mutableStateOf(prefs.customOn) }
+    var customOff by remember { mutableStateOf(prefs.customOff) }
+    var hint by remember { mutableStateOf<String?>(null) }
+    var pendingOn by remember { mutableStateOf(false) }
+
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        missing = Perms.missing(ctx)
+        sims = Sims.list(ctx)
+        if (missing.isNotEmpty()) {
+            hint = "Phone and SMS access are needed. Tap here to open App info."
+        } else if (pendingOn) {
+            hint = null
+            Forwarding.turnOn(ctx)
+        }
+        pendingOn = false
+    }
+
+    fun setOn(on: Boolean) {
+        if (!on) { hint = null; Forwarding.turnOff(ctx); return }
+        if (Forwarding.clean(number).length < 6) { hint = "Add the number to forward to."; return }
+        if (p.codeStyle == CodeStyle.CUSTOM && (!customOn.contains("{n}") || customOff.isBlank())) {
+            hint = "Set both custom codes. The on code needs {n}."; return
+        }
+        if (Perms.missing(ctx).isNotEmpty()) {
+            pendingOn = true
+            permLauncher.launch(Perms.toRequest(ctx))
+            return
+        }
+        hint = null
+        Forwarding.turnOn(ctx)
+    }
+
+    fun changed() { if (prefs.enabled) RelayService.start(ctx) }
+
+    val status = Forwarding.status(p, charging)
+    val locked = p.enabled
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(cs.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Text(
+            "Relay",
+            color = cs.onSurfaceVariant,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(start = 6.dp, top = 12.dp),
+        )
+
+        // Hero
+        Card {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val dot by animateColorAsState(if (status.live) cs.primary else cs.outlineVariant, label = "dot")
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(dot))
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            status.title,
+                            color = cs.onSurface,
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.4).sp,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(status.detail, color = cs.onSurfaceVariant, fontSize = 14.sp)
+                }
+                Spacer(Modifier.width(12.dp))
+                PillToggle(checked = p.enabled, onChange = { setOn(it) }, width = 68.dp, height = 40.dp)
+            }
+            if (p.lastEvent.isNotBlank()) {
+                Spacer(Modifier.height(16.dp))
+                Text(p.lastEvent, color = cs.onSurfaceVariant.copy(alpha = 0.8f), fontSize = 12.sp)
+            }
+        }
+
+        hint?.let {
+            Text(
+                it,
+                color = cs.onPrimaryContainer,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(cs.primaryContainer)
+                    .clickable(enabled = missing.isNotEmpty()) { SystemSettings.openAppInfo(ctx) }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+
+        Section("Forward to") {
+            val fieldColor = if (locked) cs.onSurfaceVariant else cs.onSurface
+            BasicTextField(
+                value = number,
+                onValueChange = { v ->
+                    number = v.filter { it.isDigit() || it == '+' || it == ' ' }.take(20)
+                    prefs.number = number
+                    hint = null
+                },
+                enabled = !locked,
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 22.sp, color = fieldColor, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp),
+                cursorBrush = SolidColor(cs.primary),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { inner ->
+                    Box {
+                        if (number.isEmpty()) {
+                            Text("+91 98765 43210", fontSize = 22.sp, color = cs.onSurfaceVariant.copy(alpha = 0.45f))
+                        }
+                        inner()
+                    }
+                },
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                if (locked) "Turn off to edit." else "Your other phone.",
+                color = cs.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
+        }
+
+        if (sims.size > 1) {
+            Section("Forward from") {
+                Segmented(
+                    options = sims.map { it.label },
+                    selected = sims.indexOfFirst { it.id == p.simId },
+                    enabled = !locked,
+                ) { prefs.simId = sims[it].id }
+            }
+        }
+
+        Section("What") {
+            SettingRow("Calls", "Through your carrier.", p.forwardCalls) { prefs.forwardCalls = it; changed() }
+            Line()
+            SettingRow("Messages", "Each text is resent with the sender.", p.forwardSms) { prefs.forwardSms = it; changed() }
+        }
+
+        Section("When") {
+            SettingRow(
+                "Only while charging",
+                if (charging) "Charging now." else "Not charging.",
+                p.chargingOnly,
+            ) { prefs.chargingOnly = it; changed() }
+        }
+
+        Section("Carrier code") {
+            Segmented(
+                options = CodeStyle.entries.map { it.label },
+                selected = p.codeStyle.ordinal,
+                enabled = !locked,
+            ) { prefs.codeStyle = CodeStyle.entries[it] }
+            Spacer(Modifier.height(14.dp))
+            if (p.codeStyle == CodeStyle.CUSTOM) {
+                CodeField("On", customOn, !locked) { customOn = it; prefs.customOn = it }
+                Spacer(Modifier.height(10.dp))
+                CodeField("Off", customOff, !locked) { customOff = it; prefs.customOff = it }
+                Spacer(Modifier.height(8.dp))
+                Text("Use {n} where the number goes.", color = cs.onSurfaceVariant, fontSize = 12.sp)
+            } else {
+                Text(
+                    "on  ${p.codeStyle.on}     off  ${p.codeStyle.off}",
+                    color = cs.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+
+        if (missing.isNotEmpty() || !batteryOk) {
+            Section("Setup") {
+                if (missing.isNotEmpty()) {
+                    ActionRow("Allow phone & SMS", "Needed to set forwarding and relay texts.") {
+                        permLauncher.launch(Perms.toRequest(ctx))
+                    }
+                }
+                if (missing.isNotEmpty() && !batteryOk) Line()
+                if (!batteryOk) {
+                    ActionRow("Keep running", "Stops the system from pausing Relay.") {
+                        SystemSettings.requestBattery(ctx)
+                    }
+                }
+            }
+        }
+
+        Text(
+            "Call forwarding lives on your carrier. If you uninstall while it's on, dial the off code to clear it.",
+            color = cs.onSurfaceVariant.copy(alpha = 0.8f),
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+        )
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun Card(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 22.dp, vertical = 22.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column {
+        Text(
+            title,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun Line() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .height(1.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+    )
+}
+
+@Composable
+private fun SettingRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Switch,
+                onValueChange = onChange,
+            )
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = cs.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(sub, color = cs.onSurfaceVariant, fontSize = 13.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        PillToggle(checked = checked, onChange = null, width = 48.dp, height = 28.dp)
+    }
+}
+
+@Composable
+private fun ActionRow(title: String, sub: String, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = cs.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(sub, color = cs.onSurfaceVariant, fontSize = 13.sp)
+        }
+        Text("→", color = cs.primary, fontSize = 18.sp)
+    }
+}
+
+@Composable
+private fun PillToggle(checked: Boolean, onChange: ((Boolean) -> Unit)?, width: Dp, height: Dp) {
+    val cs = MaterialTheme.colorScheme
+    val track by animateColorAsState(if (checked) cs.primary else cs.outlineVariant, label = "track")
+    val thumbColor by animateColorAsState(if (checked) cs.onPrimary else cs.onSurfaceVariant, label = "thumb")
+    val x by animateDpAsState(if (checked) width - height else 0.dp, label = "x")
+    val base = Modifier
+        .size(width = width, height = height)
+        .clip(CircleShape)
+        .background(track)
+    val mod = if (onChange != null) {
+        base.toggleable(
+            value = checked,
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            role = Role.Switch,
+            onValueChange = onChange,
+        )
+    } else base
+    Box(mod.padding(4.dp)) {
+        Box(
+            Modifier
+                .offset(x = x)
+                .size(height - 8.dp)
+                .clip(CircleShape)
+                .background(thumbColor)
+        )
+    }
+}
+
+@Composable
+private fun Segmented(options: List<String>, selected: Int, enabled: Boolean, onSelect: (Int) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.6f)
+            .clip(RoundedCornerShape(16.dp))
+            .background(cs.background)
+            .padding(4.dp),
+    ) {
+        options.forEachIndexed { i, label ->
+            val sel = i == selected
+            val bg by animateColorAsState(if (sel) cs.primaryContainer else Color.Transparent, label = "seg")
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(bg)
+                    .clickable(
+                        enabled = enabled,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onSelect(i) }
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    fontWeight = if (sel) FontWeight.Medium else FontWeight.Normal,
+                    color = if (sel) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CodeField(label: String, value: String, enabled: Boolean, onChange: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.width(40.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = { v -> onChange(v.filter { it.isDigit() || it in "*#+{}n" }.take(30)) },
+            enabled = enabled,
+            singleLine = true,
+            textStyle = TextStyle(fontSize = 16.sp, color = cs.onSurface, fontFamily = FontFamily.Monospace),
+            cursorBrush = SolidColor(cs.primary),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(cs.background)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        )
+    }
+}
