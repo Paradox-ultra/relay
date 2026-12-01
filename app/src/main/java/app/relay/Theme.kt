@@ -33,7 +33,33 @@ private val Dark = darkColorScheme(
     onPrimaryContainer = Color(0xFFCFE3D6),
 )
 
+// AMOLED: true black background, near-black cards.
+private val Black = darkColorScheme(
+    background = Color(0xFF000000),
+    surface = Color(0xFF101010),
+    onBackground = Color(0xFFECEAE6),
+    onSurface = Color(0xFFECEAE6),
+    onSurfaceVariant = Color(0xFF8F8B85),
+    outlineVariant = Color(0xFF262624),
+    primary = Color(0xFF9DBFAA),
+    onPrimary = Color(0xFF10231A),
+    primaryContainer = Color(0xFF1A2620),
+    onPrimaryContainer = Color(0xFFCFE3D6),
+)
+
 @Composable
-fun RelayTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)
+fun isDark(mode: ThemeMode): Boolean = when (mode) {
+    ThemeMode.AUTO -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK, ThemeMode.BLACK -> true
+}
+
+@Composable
+fun RelayTheme(mode: ThemeMode, content: @Composable () -> Unit) {
+    val scheme = when {
+        mode == ThemeMode.BLACK -> Black
+        isDark(mode) -> Dark
+        else -> Light
+    }
+    MaterialTheme(colorScheme = scheme, content = content)
 }

@@ -11,6 +11,8 @@ enum class CodeStyle(val label: String, val on: String, val off: String) {
     CUSTOM("Custom", "", ""),
 }
 
+enum class ThemeMode(val label: String) { AUTO("Auto"), LIGHT("Light"), DARK("Dark"), BLACK("Black") }
+
 data class Saved(val name: String, val number: String) {
     val title: String get() = name.ifBlank { number }
 }
@@ -27,6 +29,7 @@ data class Snap(
     val customOff: String,
     val lastEvent: String,
     val saved: List<Saved>,
+    val theme: ThemeMode,
 ) {
     /** Name of the selected destination if it's saved with one, otherwise the number. */
     val label: String
@@ -80,6 +83,10 @@ class Prefs(context: Context) {
     val offTemplate: String get() = if (codeStyle == CodeStyle.CUSTOM) customOff else codeStyle.off
 
     // What we last told the carrier, so codes are only sent when something changes.
+    var theme: ThemeMode
+        get() = runCatching { ThemeMode.valueOf(sp.getString("theme", null) ?: "AUTO") }.getOrDefault(ThemeMode.AUTO)
+        set(v) { sp.edit().putString("theme", v.name).apply() }
+
     /** Saved destinations, one per line as "name|number". */
     var saved: List<Saved>
         get() = (sp.getString("saved", "") ?: "").lines().filter { it.isNotBlank() }.map {
@@ -121,6 +128,6 @@ class Prefs(context: Context) {
 
     fun snapshot() = Snap(
         enabled, number, chargingOnly, forwardCalls, forwardSms,
-        simId, codeStyle, customOn, customOff, lastEvent, saved,
+        simId, codeStyle, customOn, customOff, lastEvent, saved, theme,
     )
 }

@@ -5,9 +5,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.provider.ContactsContract
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -73,7 +75,24 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { RelayTheme { RelayScreen() } }
+        setContent {
+            val prefs = remember { Prefs(this) }
+            var theme by remember { mutableStateOf(prefs.theme) }
+            DisposableEffect(prefs) {
+                val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                    if (key == "theme") theme = prefs.theme
+                }
+                prefs.sp.registerOnSharedPreferenceChangeListener(listener)
+                onDispose { prefs.sp.unregisterOnSharedPreferenceChangeListener(listener) }
+            }
+            val dark = isDark(theme)
+            LaunchedEffect(dark) {
+                val bars = if (dark) SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+            }
+            RelayTheme(theme) { RelayScreen() }
+        }
     }
 }
 
@@ -374,6 +393,14 @@ fun RelayScreen() {
                     fontFamily = FontFamily.Monospace,
                 )
             }
+        }
+
+        Section("Appearance") {
+            Segmented(
+                options = ThemeMode.entries.map { it.label },
+                selected = p.theme.ordinal,
+                enabled = true,
+            ) { prefs.theme = ThemeMode.entries[it] }
         }
 
         if (missing.isNotEmpty() || !batteryOk) {

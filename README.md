@@ -17,7 +17,7 @@ Carry one phone and leave the other at home or on the charger. Relay forwards th
 - **Saved numbers:** keep several destinations, add them by hand or straight from your contacts, and pick one before you start.
 - **Tap to stop:** tap the notification to turn forwarding off without opening the app.
 - **Dual SIM:** choose which SIM's calls get forwarded.
-- **Light and dark:** a quiet interface that follows the system theme.
+- **Themes:** Auto, Light, Dark or AMOLED Black.
 - **Small and native:** about 1.7 MB, written in Kotlin with Jetpack Compose, with no ads, analytics or network access.
 
 ## Requirements
