@@ -30,6 +30,8 @@ data class Snap(
     val lastEvent: String,
     val saved: List<Saved>,
     val theme: ThemeMode,
+    val remoteEnabled: Boolean,
+    val hasPin: Boolean,
 ) {
     /** Name of the selected destination if it's saved with one, otherwise the number. */
     val label: String
@@ -83,6 +85,26 @@ class Prefs(context: Context) {
     val offTemplate: String get() = if (codeStyle == CodeStyle.CUSTOM) customOff else codeStyle.off
 
     // What we last told the carrier, so codes are only sent when something changes.
+    var remoteEnabled: Boolean
+        get() = sp.getBoolean("remoteEnabled", false)
+        set(v) { sp.edit().putBoolean("remoteEnabled", v).apply() }
+
+    var pinHash: String
+        get() = sp.getString("pinHash", "") ?: ""
+        set(v) { sp.edit().putString("pinHash", v).apply() }
+
+    var pinSalt: String
+        get() = sp.getString("pinSalt", "") ?: ""
+        set(v) { sp.edit().putString("pinSalt", v).apply() }
+
+    var remoteFails: Int
+        get() = sp.getInt("remoteFails", 0)
+        set(v) { sp.edit().putInt("remoteFails", v).apply() }
+
+    var remoteLockedUntil: Long
+        get() = sp.getLong("remoteLockedUntil", 0)
+        set(v) { sp.edit().putLong("remoteLockedUntil", v).apply() }
+
     var theme: ThemeMode
         get() = runCatching { ThemeMode.valueOf(sp.getString("theme", null) ?: "AUTO") }.getOrDefault(ThemeMode.AUTO)
         set(v) { sp.edit().putString("theme", v.name).apply() }
@@ -129,5 +151,6 @@ class Prefs(context: Context) {
     fun snapshot() = Snap(
         enabled, number, chargingOnly, forwardCalls, forwardSms,
         simId, codeStyle, customOn, customOff, lastEvent, saved, theme,
+        remoteEnabled, pinHash.isNotBlank(),
     )
 }

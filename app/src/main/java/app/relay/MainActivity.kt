@@ -65,6 +65,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -145,6 +147,8 @@ fun RelayScreen() {
         if (prefs.saved.isEmpty() && prefs.number.isNotBlank()) prefs.saved = listOf(Saved("", prefs.number))
     }
     var adding by remember { mutableStateOf(false) }
+    var editingPin by remember { mutableStateOf(false) }
+    var pinDraft by remember { mutableStateOf("") }
     var newName by remember { mutableStateOf("") }
     var newNumber by remember { mutableStateOf("") }
     var customOn by remember { mutableStateOf(prefs.customOn) }
@@ -395,6 +399,73 @@ fun RelayScreen() {
             }
         }
 
+        Section("Remote control") {
+            SettingRow(
+                "SMS remote control",
+                "Switch Relay by text from a saved number.",
+                p.remoteEnabled,
+            ) { on ->
+                if (on && !p.hasPin) editingPin = true else prefs.remoteEnabled = on
+            }
+            if (editingPin || p.remoteEnabled) {
+                Line()
+                if (editingPin) {
+                    Spacer(Modifier.height(8.dp))
+                    InputField(pinDraft, "New PIN (4–8 digits)", KeyboardType.NumberPassword, secret = true) {
+                        pinDraft = it.filter(Char::isDigit).take(8)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Chip("Cancel", filled = false, modifier = Modifier.weight(1f)) {
+                            editingPin = false; pinDraft = ""
+                        }
+                        Chip("Save PIN", filled = true, modifier = Modifier.weight(1f)) {
+                            if (pinDraft.length >= 4) {
+                                Remote.setPin(prefs, pinDraft)
+                                prefs.remoteEnabled = true
+                                editingPin = false; pinDraft = ""
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("PIN set", color = cs.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        Text(
+                            "Change",
+                            color = cs.primary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clickable { editingPin = true }.padding(4.dp),
+                        )
+                    }
+                }
+                Text(
+                    "RELAY ON <PIN>\nRELAY OFF <PIN>\nRELAY STATUS <PIN>",
+                    color = cs.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(cs.background)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Only numbers in Forward to are obeyed, and Relay texts back the result. " +
+                        "Other senders and wrong PINs are ignored. Three wrong PINs lock it for an hour.",
+                    color = cs.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                )
+            }
+        }
+
         Section("Appearance") {
             Segmented(
                 options = ThemeMode.entries.map { it.label },
@@ -468,12 +539,19 @@ private fun SavedRow(entry: Saved, selected: Boolean, enabled: Boolean, onSelect
 }
 
 @Composable
-private fun InputField(value: String, placeholder: String, type: KeyboardType, onChange: (String) -> Unit) {
+private fun InputField(
+    value: String,
+    placeholder: String,
+    type: KeyboardType,
+    secret: Boolean = false,
+    onChange: (String) -> Unit,
+) {
     val cs = MaterialTheme.colorScheme
     BasicTextField(
         value = value,
         onValueChange = onChange,
         singleLine = true,
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         textStyle = TextStyle(fontSize = 16.sp, color = cs.onSurface),
         cursorBrush = SolidColor(cs.primary),
         keyboardOptions = KeyboardOptions(keyboardType = type),

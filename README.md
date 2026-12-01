@@ -15,6 +15,7 @@ Carry one phone and leave the other at home or on the charger. Relay forwards th
 - **One switch:** turn it on and calls and messages go to your other number. Turn it off and they come back.
 - **Only while charging:** optionally, forwarding switches on when the phone is plugged in and off when it's unplugged.
 - **Saved numbers:** keep several destinations, add them by hand or straight from your contacts, and pick one before you start.
+- **SMS remote control:** text `RELAY ON 1234`, `RELAY OFF 1234` or `RELAY STATUS 1234` from a saved number, and Relay replies with the result. Other senders and wrong PINs are ignored, three wrong PINs lock it for an hour, and the PIN is stored only as a salted hash.
 - **Tap to stop:** tap the notification to turn forwarding off without opening the app.
 - **Dual SIM:** choose which SIM's calls get forwarded.
 - **Themes:** Auto, Light, Dark or AMOLED Black.

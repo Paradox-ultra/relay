@@ -15,11 +15,7 @@ import android.telephony.SubscriptionManager
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
-        if (!Forwarding.smsLive(ctx)) return
         if (ctx.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) return
-
-        val prefs = Prefs(ctx)
-        val target = Forwarding.clean(prefs.number)
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         if (messages.isEmpty()) return
 
@@ -29,10 +25,15 @@ class SmsReceiver : BroadcastReceiver() {
         )
         val base = ctx.getSystemService(SmsManager::class.java)
         val sms = if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) base.createForSubscriptionId(subId) else base
+        val prefs = Prefs(ctx)
 
         messages.groupBy { it.originatingAddress ?: "Unknown" }.forEach { (from, parts) ->
-            if (Forwarding.sameNumber(from, target)) return@forEach // never bounce back
             val body = parts.joinToString("") { it.messageBody ?: "" }
+            if (Remote.handle(ctx, from, body, sms)) return@forEach // commands are never forwarded
+
+            if (!Forwarding.smsLive(ctx)) return@forEach
+            val target = Forwarding.clean(prefs.number)
+            if (Forwarding.sameNumber(from, target)) return@forEach // never bounce back
             try {
                 sms.sendMultipartTextMessage(target, null, sms.divideMessage("$from:\n$body"), null, null)
                 prefs.log("Message from $from relayed")

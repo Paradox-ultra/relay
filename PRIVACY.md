@@ -17,7 +17,8 @@ Relay is an open-source Android app by Chinmay Shastry ([Paradox-ultra](https://
 
 - **Nothing leaves your phone except what you ask for.** Incoming texts are resent as normal SMS through your mobile carrier, only to the number you selected and only while forwarding is on.
 - **No servers.** Relay has no internet permission. It can't upload, sync or share data with the developer or anyone else.
-- **Stored on your device only:** your saved numbers and names, your settings, and a one-line status of the last action. Relay doesn't keep message content.
+- **Remote control (optional, off by default):** Relay reads incoming texts that start with `RELAY` to check for a command. It obeys only saved numbers with the correct PIN and replies by SMS to that number. Command texts are never forwarded.
+- **Stored on your device only:** your saved numbers and names, your settings, a salted hash of your remote-control PIN (never the PIN itself), and a one-line status of the last action. Relay doesn't keep message content.
 - **No ads, analytics, trackers or accounts.**
 
 Your carrier handles call forwarding and SMS delivery under its own privacy policy.

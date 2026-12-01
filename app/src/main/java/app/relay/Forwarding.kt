@@ -56,18 +56,20 @@ object Forwarding {
         }
     }
 
-    fun turnOn(ctx: Context) {
+    fun turnOn(ctx: Context, source: String = "") {
         val p = Prefs(ctx)
         p.enabled = true
-        p.log("Turned on")
-        RelayService.start(ctx)
+        p.log(if (source.isEmpty()) "Turned on" else "Turned on $source")
+        // Apply right away; the service may not be allowed to start from the background.
+        reconcile(ctx)
+        runCatching { RelayService.start(ctx) }
     }
 
-    fun turnOff(ctx: Context) {
+    fun turnOff(ctx: Context, source: String = "") {
         val p = Prefs(ctx)
         p.enabled = false
         reconcile(ctx)
-        if (!p.appliedCalls) p.log("Turned off")
+        if (!p.appliedCalls) p.log(if (source.isEmpty()) "Turned off" else "Turned off $source")
         RelayService.stop(ctx)
     }
 
