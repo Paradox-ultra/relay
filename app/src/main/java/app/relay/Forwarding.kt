@@ -206,6 +206,45 @@ object SystemSettings {
         }
     }
 
+    /** Starts the first intent the phone can handle. Returns false if none worked. */
+    private fun openFirst(ctx: Context, intents: List<Intent>): Boolean {
+        for (i in intents) {
+            try {
+                ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return true
+            } catch (e: Exception) {
+                // try the next one
+            }
+        }
+        return false
+    }
+
+    /** Wi-Fi calling settings (switching it on/off directly needs a system permission). */
+    fun openWifiCalling(ctx: Context): Boolean = openFirst(
+        ctx,
+        listOf(
+            Intent("android.settings.WIFI_CALLING_SETTINGS"),
+            Intent().setClassName("com.android.settings", "com.android.settings.Settings\$WifiCallingSettingsActivity"),
+            Intent(TelecomManager.ACTION_SHOW_CALL_SETTINGS),
+        ),
+    )
+
+    /** Hidden "Phone info" testing screen (*#*#4636#*#*). Android 11+ moved it into the Phone app. */
+    fun openPhoneInfo(ctx: Context): Boolean = openFirst(
+        ctx,
+        listOf(
+            Intent().setClassName("com.android.phone", "com.android.phone.settings.RadioInfo"),
+            Intent().setClassName("com.android.settings", "com.android.settings.RadioInfo"),
+            Intent().setClassName("com.android.settings", "com.android.settings.Settings\$TestingSettingsActivity"),
+            Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", "*#*#4636#*#*", null)),
+        ),
+    )
+
+    fun openCallSettings(ctx: Context): Boolean = openFirst(
+        ctx,
+        listOf(Intent(TelecomManager.ACTION_SHOW_CALL_SETTINGS)),
+    )
+
     fun openAppInfo(ctx: Context) {
         ctx.startActivity(
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))

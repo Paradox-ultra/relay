@@ -466,6 +466,20 @@ fun RelayScreen() {
             }
         }
 
+        Section("Shortcuts") {
+            ActionRow("Wi-Fi calling", "Open the phone's Wi-Fi calling settings.") {
+                if (!SystemSettings.openWifiCalling(ctx)) hint = "This phone has no Wi-Fi calling screen."
+            }
+            Line()
+            ActionRow("Phone info", "Hidden network screen (*#*#4636#*#*).") {
+                if (!SystemSettings.openPhoneInfo(ctx)) hint = "This phone blocks the Phone info screen."
+            }
+            Line()
+            ActionRow("Call settings", "Check forwarding the way your phone shows it.") {
+                if (!SystemSettings.openCallSettings(ctx)) hint = "Couldn't open call settings."
+            }
+        }
+
         Section("Appearance") {
             Segmented(
                 options = ThemeMode.entries.map { it.label },

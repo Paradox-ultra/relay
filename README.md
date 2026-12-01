@@ -17,6 +17,7 @@ Carry one phone and leave the other at home or on the charger. Relay forwards th
 - **Saved numbers:** keep several destinations, add them by hand or straight from your contacts, and pick one before you start.
 - **SMS remote control:** text `RELAY ON 1234`, `RELAY OFF 1234` or `RELAY STATUS 1234` from a saved number, and Relay replies with the result. Other senders and wrong PINs are ignored, three wrong PINs lock it for an hour, and the PIN is stored only as a salted hash.
 - **Tap to stop:** tap the notification to turn forwarding off without opening the app.
+- **Shortcuts:** one tap to Wi-Fi calling settings, the hidden Phone info screen (`*#*#4636#*#*`) and call settings.
 - **Dual SIM:** choose which SIM's calls get forwarded.
 - **Themes:** Auto, Light, Dark or AMOLED Black.
 - **Small and native:** about 1.7 MB, written in Kotlin with Jetpack Compose, with no ads, analytics or network access.
