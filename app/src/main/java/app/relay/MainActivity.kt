@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.provider.ContactsContract
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -144,6 +145,32 @@ fun RelayScreen() {
         pendingOn = false
     }
 
+    // System contact picker: returns one phone entry and grants read access to just that row.
+    val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val uri = res.data?.data ?: return@rememberLauncherForActivityResult
+        try {
+            ctx.contentResolver.query(
+                uri,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+                null, null, null,
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val name = (c.getString(0) ?: "").trim().take(24)
+                    val num = Forwarding.clean(c.getString(1) ?: "")
+                    if (num.length >= 6) {
+                        prefs.saved = prefs.saved.filterNot { Forwarding.sameNumber(it.number, num) } + Saved(name, num)
+                        prefs.number = num
+                        adding = false; newName = ""; newNumber = ""; hint = null
+                    } else {
+                        hint = "That contact has no usable number."
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            hint = "Couldn't read that contact."
+        }
+    }
+
     fun setOn(on: Boolean) {
         if (!on) { hint = null; Forwarding.turnOff(ctx); return }
         if (Forwarding.clean(p.number).length < 6) { hint = "Add a number and pick it first."; return }
@@ -264,15 +291,36 @@ fun RelayScreen() {
                     }
                     Spacer(Modifier.height(4.dp))
                 } else {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { adding = true }
-                            .padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("+", color = cs.primary, fontSize = 20.sp, modifier = Modifier.width(34.dp))
-                        Text("Add number", color = cs.primary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { adding = true }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("+", color = cs.primary, fontSize = 20.sp, modifier = Modifier.width(34.dp))
+                            Text("Add number", color = cs.primary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        }
+                        Text(
+                            "From contacts",
+                            color = cs.onPrimaryContainer,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(cs.primaryContainer)
+                                .clickable {
+                                    try {
+                                        contactPicker.launch(
+                                            Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                                        )
+                                    } catch (e: Exception) {
+                                        hint = "No contacts app found."
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                        )
                     }
                 }
             } else {
