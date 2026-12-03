@@ -29,8 +29,10 @@ object Remote {
         val words = body.uppercase().split(Regex("[^A-Z0-9]+")).filter { it.isNotEmpty() }
         val i = words.indexOf("RELAY")
         if (i < 0 || i > 1) return null // must start the message (allow one leading word)
+        // A command is short and always carries a PIN; replies like "Relay: off. Calls and…" never do.
+        if (words.size > i + 4) return null
         val cmd = words.drop(i + 1).firstOrNull { it == "ON" || it == "OFF" || it == "STATUS" } ?: return null
-        val pin = words.drop(i + 1).firstOrNull { w -> w.length in 4..8 && w.all { it.isDigit() } }
+        val pin = words.drop(i + 1).firstOrNull { w -> w.length in 4..8 && w.all { it.isDigit() } } ?: return null
         return cmd to pin
     }
 
@@ -124,8 +126,9 @@ object Remote {
     fun captureReply(ctx: Context, from: String, body: String): Boolean {
         val p = Prefs(ctx)
         if (p.ctlNumber.isBlank() || !Forwarding.sameNumber(from, p.ctlNumber)) return false
-        if (!body.trimStart().startsWith("Relay:", ignoreCase = true)) return false
-        p.ctlLastReply = "${body.trim().removePrefix("Relay:").trim().replaceFirstChar { it.uppercase() }} · ${stamp()}"
+        val t = body.trimStart()
+        if (!t.startsWith("Relay", ignoreCase = true) || parse(t) != null) return false
+        p.ctlLastReply = "${t.trim().replaceFirst(Regex("^relay\\W*", RegexOption.IGNORE_CASE), "").replaceFirstChar { it.uppercase() }} · ${stamp()}"
         return true
     }
 

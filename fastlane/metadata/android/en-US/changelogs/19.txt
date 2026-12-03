@@ -1,0 +1,2 @@
+• Replies from your other phone are no longer mistaken for commands
+• Commands must be short and include the PIN
