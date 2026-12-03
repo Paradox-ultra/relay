@@ -1,3 +1,4 @@
 • Shows each permission (Receive SMS, Send SMS, Phone, notifications, battery) separately
 • Permission banner clears itself once access is granted
 • Tapping the banner always opens App info and dismisses it
+• Signed with a permanent key: future updates install over this version
