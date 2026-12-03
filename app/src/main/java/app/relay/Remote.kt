@@ -35,18 +35,38 @@ object Remote {
     }
 
     /** Returns true if the message was a remote command (handled or rejected) and must not be forwarded. */
-    fun handle(ctx: Context, from: String, body: String, sms: SmsManager): Boolean {
+    fun handle(ctx: Context, from: String, body: String, sms: SmsManager): Boolean =
+        handle(ctx, listOf(from), body, sms)
+
+    /**
+     * [senders] are the ways the sender may be identified: a number from an SMS, or the
+     * name/number shown in a messaging-app notification (which also covers Chat/RCS).
+     */
+    @Synchronized
+    fun handle(ctx: Context, senders: List<String>, body: String, sms: SmsManager): Boolean {
         val p = Prefs(ctx)
         val parsed = parse(body) ?: return false
+        val who = senders.firstOrNull { it.isNotBlank() } ?: "unknown"
         if (!p.remoteEnabled || p.pinHash.isBlank()) {
             p.remoteLog("Command received, but remote control is off")
             return false
         }
-        if (p.saved.none { Forwarding.sameNumber(it.number, from) }) {
-            p.remoteLog("Ignored: $from isn't in Forward to")
+        val entry = p.saved.firstOrNull { e ->
+            senders.any { s ->
+                Forwarding.sameNumber(e.number, s) ||
+                    (e.name.isNotBlank() && e.name.trim().equals(s.trim(), ignoreCase = true))
+            }
+        }
+        if (entry == null) {
+            p.remoteLog("Ignored: \"$who\" isn't in Forward to")
             return true
         }
         val now = System.currentTimeMillis()
+        // The same text can arrive both as an SMS and as a notification: act once.
+        val key = "${entry.number}|${body.trim().uppercase()}"
+        if (key == p.lastCmdKey && now - p.lastCmdAt < 90_000) return true
+        p.lastCmdKey = key
+        p.lastCmdAt = now
         if (now < p.remoteLockedUntil) {
             p.remoteLog("Ignored: locked after wrong PINs")
             return true
@@ -72,12 +92,12 @@ object Remote {
             "ON" -> Forwarding.turnOn(ctx, "by SMS")
             "OFF" -> Forwarding.turnOff(ctx, "by SMS")
         }
-        p.remoteLog("${cmd.lowercase().replaceFirstChar { it.uppercase() }} command from $from done")
+        p.remoteLog("${cmd.lowercase().replaceFirstChar { it.uppercase() }} command from ${entry.title} done")
         val s = Forwarding.status(p.snapshot(), Forwarding.isCharging(ctx))
         val reply = if (!p.enabled) "Relay: off. Calls and messages stay on the main phone."
         else "Relay: ${s.title.lowercase()}. ${s.detail}"
         try {
-            sms.sendTextMessage(from, null, reply, null, null)
+            sms.sendTextMessage(entry.number, null, reply, null, null)
         } catch (e: Exception) {
             p.remoteLog("Done, but the reply SMS failed")
         }

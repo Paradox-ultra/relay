@@ -1,0 +1,2 @@
+• Remote control now works with Chat/RCS messages too (via message notifications)
+• Shows whether SMS and notification access are allowed

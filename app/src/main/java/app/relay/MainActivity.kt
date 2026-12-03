@@ -131,10 +131,12 @@ fun RelayScreen() {
     var missing by remember { mutableStateOf(Perms.missing(ctx)) }
     var sims by remember { mutableStateOf(Sims.list(ctx)) }
     var batteryOk by remember { mutableStateOf(SystemSettings.batteryUnrestricted(ctx)) }
+    var notifOk by remember { mutableStateOf(NotifListener.isAllowed(ctx)) }
     LifecycleResumeEffect(Unit) {
         missing = Perms.missing(ctx)
         sims = Sims.list(ctx)
         batteryOk = SystemSettings.batteryUnrestricted(ctx)
+        notifOk = NotifListener.isAllowed(ctx)
         charging = Forwarding.isCharging(ctx)
         onPauseOrDispose { }
     }
@@ -472,7 +474,16 @@ fun RelayScreen() {
                 )
                 Spacer(Modifier.height(12.dp))
                 Line()
+                if (!notifOk) {
+                    ActionRow(
+                        "Read message notifications",
+                        "Needed for Chat/RCS messages. If it's greyed out: App info → ⋮ → Allow restricted settings.",
+                    ) { NotifListener.openSettings(ctx) }
+                    Line()
+                }
                 Spacer(Modifier.height(8.dp))
+                DiagLine("SMS access", if (missing.none { it.contains("SMS") }) "Allowed" else "Missing")
+                DiagLine("Notification access", if (notifOk) "Allowed" else "Off")
                 DiagLine("Last SMS Relay saw", p.lastSmsSeen.ifBlank { "None yet" })
                 DiagLine("Last command", p.lastRemote.ifBlank { "None yet" })
                 if (p.remoteLockedUntil > java.lang.System.currentTimeMillis()) {

@@ -114,6 +114,14 @@ class Prefs(context: Context) {
         log("Remote: $message")
     }
 
+    var lastCmdKey: String
+        get() = sp.getString("lastCmdKey", "") ?: ""
+        set(v) { sp.edit().putString("lastCmdKey", v).apply() }
+
+    var lastCmdAt: Long
+        get() = sp.getLong("lastCmdAt", 0)
+        set(v) { sp.edit().putLong("lastCmdAt", v).apply() }
+
     var remoteFails: Int
         get() = sp.getInt("remoteFails", 0)
         set(v) { sp.edit().putInt("remoteFails", v).apply() }
