@@ -132,8 +132,10 @@ fun RelayScreen() {
     var sims by remember { mutableStateOf(Sims.list(ctx)) }
     var batteryOk by remember { mutableStateOf(SystemSettings.batteryUnrestricted(ctx)) }
     var notifOk by remember { mutableStateOf(NotifListener.isAllowed(ctx)) }
+    var hint by remember { mutableStateOf<String?>(null) }
     LifecycleResumeEffect(Unit) {
         missing = Perms.missing(ctx)
+        if (missing.isEmpty() && hint?.startsWith("Phone and SMS") == true) hint = null
         sims = Sims.list(ctx)
         batteryOk = SystemSettings.batteryUnrestricted(ctx)
         notifOk = NotifListener.isAllowed(ctx)
@@ -155,14 +157,13 @@ fun RelayScreen() {
     var newNumber by remember { mutableStateOf("") }
     var customOn by remember { mutableStateOf(prefs.customOn) }
     var customOff by remember { mutableStateOf(prefs.customOff) }
-    var hint by remember { mutableStateOf<String?>(null) }
     var pendingOn by remember { mutableStateOf(false) }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         missing = Perms.missing(ctx)
         sims = Sims.list(ctx)
         if (missing.isNotEmpty()) {
-            hint = "Phone and SMS access are needed. Tap here to open App info."
+            hint = "Phone and SMS access are needed. Tap here to open App info, then Permissions."
         } else if (pendingOn) {
             hint = null
             Forwarding.turnOn(ctx)
@@ -482,8 +483,12 @@ fun RelayScreen() {
                     Line()
                 }
                 Spacer(Modifier.height(8.dp))
-                DiagLine("SMS access", if (missing.none { it.contains("SMS") }) "Allowed" else "Missing")
+                fun state(perm: String) = if (perm in missing) "Missing" else "Allowed"
+                DiagLine("Receive SMS", state(android.Manifest.permission.RECEIVE_SMS))
+                DiagLine("Send SMS", state(android.Manifest.permission.SEND_SMS))
+                DiagLine("Phone", state(android.Manifest.permission.CALL_PHONE))
                 DiagLine("Notification access", if (notifOk) "Allowed" else "Off")
+                DiagLine("Battery", if (batteryOk) "Unrestricted" else "Restricted")
                 DiagLine("Last SMS Relay saw", p.lastSmsSeen.ifBlank { "None yet" })
                 DiagLine("Last command", p.lastRemote.ifBlank { "None yet" })
                 if (p.remoteLockedUntil > java.lang.System.currentTimeMillis()) {
@@ -520,7 +525,11 @@ fun RelayScreen() {
         if (missing.isNotEmpty() || !batteryOk) {
             Section("Setup") {
                 if (missing.isNotEmpty()) {
-                    ActionRow("Allow phone & SMS", "Needed to set forwarding and relay texts.") {
+                    ActionRow(
+                        "Allow phone & SMS",
+                        "Missing: " + missing.joinToString(", ") { it.substringAfterLast('.').replace('_', ' ').lowercase() } +
+                            ". If Android won't ask, open App info → ⋮ → Allow restricted settings, then Permissions.",
+                    ) {
                         permLauncher.launch(Perms.toRequest(ctx))
                     }
                 }

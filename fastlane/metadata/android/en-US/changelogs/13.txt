@@ -1,0 +1,2 @@
+• Shows each permission (Receive SMS, Send SMS, Phone, notifications, battery) separately
+• Permission banner clears itself once access is granted
