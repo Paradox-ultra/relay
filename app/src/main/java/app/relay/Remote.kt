@@ -104,6 +104,33 @@ object Remote {
         return true
     }
 
+    /** Sends RELAY <cmd> <PIN> to the other phone. Returns false if not set up or sending failed. */
+    fun sendTo(ctx: Context, cmd: String): Boolean {
+        val p = Prefs(ctx)
+        val number = Forwarding.clean(p.ctlNumber)
+        if (number.length < 6 || p.ctlPin.length < 4) return false
+        return try {
+            ctx.getSystemService(SmsManager::class.java)
+                .sendTextMessage(number, null, "RELAY $cmd ${p.ctlPin}", null, null)
+            p.ctlLastReply = "Sent ${cmd.lowercase()} · ${stamp()} · waiting for reply…"
+            true
+        } catch (e: Exception) {
+            p.ctlLastReply = "Couldn't send the text · ${stamp()}"
+            false
+        }
+    }
+
+    /** Captures the other phone's "Relay: …" reply. Returns true if it was one. */
+    fun captureReply(ctx: Context, from: String, body: String): Boolean {
+        val p = Prefs(ctx)
+        if (p.ctlNumber.isBlank() || !Forwarding.sameNumber(from, p.ctlNumber)) return false
+        if (!body.trimStart().startsWith("Relay:", ignoreCase = true)) return false
+        p.ctlLastReply = "${body.trim().removePrefix("Relay:").trim().replaceFirstChar { it.uppercase() }} · ${stamp()}"
+        return true
+    }
+
+    private fun stamp() = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+
     fun unlock(p: Prefs) {
         p.remoteLockedUntil = 0
         p.remoteFails = 0

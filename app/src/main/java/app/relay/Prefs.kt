@@ -35,6 +35,10 @@ data class Snap(
     val lastSmsSeen: String,
     val lastRemote: String,
     val remoteLockedUntil: Long,
+    val ctlNumber: String,
+    val ctlName: String,
+    val ctlHasPin: Boolean,
+    val ctlLastReply: String,
 ) {
     /** Name of the selected destination if it's saved with one, otherwise the number. */
     val label: String
@@ -122,6 +126,24 @@ class Prefs(context: Context) {
         get() = sp.getLong("lastCmdAt", 0)
         set(v) { sp.edit().putLong("lastCmdAt", v).apply() }
 
+    // Controlling another phone that runs Relay. Its PIN is kept in this app's private storage
+    // because it has to be included in each command text.
+    var ctlNumber: String
+        get() = sp.getString("ctlNumber", "") ?: ""
+        set(v) { sp.edit().putString("ctlNumber", v).apply() }
+
+    var ctlName: String
+        get() = sp.getString("ctlName", "") ?: ""
+        set(v) { sp.edit().putString("ctlName", v).apply() }
+
+    var ctlPin: String
+        get() = sp.getString("ctlPin", "") ?: ""
+        set(v) { sp.edit().putString("ctlPin", v).apply() }
+
+    var ctlLastReply: String
+        get() = sp.getString("ctlLastReply", "") ?: ""
+        set(v) { sp.edit().putString("ctlLastReply", v).apply() }
+
     var remoteFails: Int
         get() = sp.getInt("remoteFails", 0)
         set(v) { sp.edit().putInt("remoteFails", v).apply() }
@@ -177,5 +199,6 @@ class Prefs(context: Context) {
         enabled, number, chargingOnly, forwardCalls, forwardSms,
         simId, codeStyle, customOn, customOff, lastEvent, saved, theme,
         remoteEnabled, pinHash.isNotBlank(), lastSmsSeen, lastRemote, remoteLockedUntil,
+        ctlNumber, ctlName, ctlPin.isNotBlank(), ctlLastReply,
     )
 }

@@ -156,6 +156,11 @@ fun RelayScreen() {
     var adding by remember { mutableStateOf(false) }
     var editingPin by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
+    var ctlEditing by remember { mutableStateOf(false) }
+    var ctlNumberDraft by remember { mutableStateOf("") }
+    var ctlNameDraft by remember { mutableStateOf("") }
+    var ctlPinDraft by remember { mutableStateOf("") }
+    var pickForCtl by remember { mutableStateOf(false) }
     var pinDraft by remember { mutableStateOf("") }
     var newName by remember { mutableStateOf("") }
     var newNumber by remember { mutableStateOf("") }
@@ -187,6 +192,11 @@ fun RelayScreen() {
                 if (c.moveToFirst()) {
                     val name = (c.getString(0) ?: "").trim().take(24)
                     val num = Forwarding.clean(c.getString(1) ?: "")
+                    if (pickForCtl) {
+                        pickForCtl = false
+                        if (num.length >= 6) { ctlNumberDraft = num; ctlNameDraft = name }
+                        return@use
+                    }
                     if (num.length >= 6) {
                         prefs.saved = prefs.saved.filterNot { Forwarding.sameNumber(it.number, num) } + Saved(name, num)
                         prefs.number = num
@@ -457,6 +467,92 @@ fun RelayScreen() {
                         Remote.unlock(prefs)
                     }
                     Spacer(Modifier.height(6.dp))
+                }
+            }
+        }
+
+        Section("Other phone") {
+            val configured = p.ctlNumber.isNotBlank() && p.ctlHasPin
+            if (!configured || ctlEditing) {
+                Text(
+                    "Switch Relay on your other phone from here. It needs Relay with SMS control on, " +
+                        "and this phone's number saved in its Forward to list.",
+                    color = cs.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        InputField(ctlNumberDraft, "Other phone's number", KeyboardType.Phone) {
+                            ctlNumberDraft = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(20)
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Chip("Contacts", filled = false, modifier = Modifier.width(96.dp)) {
+                        pickForCtl = true
+                        try {
+                            contactPicker.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
+                        } catch (e: Exception) {
+                            pickForCtl = false; hint = "No contacts app found."
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                InputField(ctlNameDraft, "Name (optional)", KeyboardType.Text) { ctlNameDraft = it.take(24) }
+                Spacer(Modifier.height(8.dp))
+                InputField(ctlPinDraft, "Its Relay PIN", KeyboardType.NumberPassword, secret = true) {
+                    ctlPinDraft = it.filter(Char::isDigit).take(8)
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (configured) {
+                        Chip("Cancel", filled = false, modifier = Modifier.weight(1f)) { ctlEditing = false }
+                    }
+                    Chip("Save", filled = true, modifier = Modifier.weight(1f)) {
+                        val num = Forwarding.clean(ctlNumberDraft)
+                        if (num.length >= 6 && ctlPinDraft.length >= 4) {
+                            prefs.ctlNumber = num
+                            prefs.ctlName = ctlNameDraft.trim()
+                            prefs.ctlPin = ctlPinDraft
+                            prefs.ctlLastReply = ""
+                            ctlEditing = false; ctlPinDraft = ""
+                        } else {
+                            hint = "Add the other phone's number and its 4–8 digit PIN."
+                        }
+                    }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(p.ctlName.ifBlank { p.ctlNumber }, color = cs.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                        if (p.ctlName.isNotBlank()) Text(p.ctlNumber, color = cs.onSurfaceVariant, fontSize = 13.sp)
+                    }
+                    Text(
+                        "Edit",
+                        color = cs.primary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                            ctlNumberDraft = p.ctlNumber; ctlNameDraft = p.ctlName; ctlPinDraft = ""; ctlEditing = true
+                        }.padding(6.dp),
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                fun send(cmd: String) {
+                    if (android.Manifest.permission.SEND_SMS in missing) {
+                        permLauncher.launch(Perms.toRequest(ctx)); return
+                    }
+                    if (!Remote.sendTo(ctx, cmd)) hint = "Couldn't send the text. Check your SIM and SMS balance."
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Chip("Turn on", filled = true, modifier = Modifier.weight(1f)) { send("ON") }
+                    Chip("Turn off", filled = false, modifier = Modifier.weight(1f)) { send("OFF") }
+                    Chip("Status", filled = false, modifier = Modifier.weight(1f)) { send("STATUS") }
+                }
+                if (p.ctlLastReply.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(p.ctlLastReply, color = cs.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp)
                 }
             }
         }

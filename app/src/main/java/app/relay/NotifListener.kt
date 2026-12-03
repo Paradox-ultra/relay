@@ -22,7 +22,7 @@ class NotifListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName !in MESSAGING_APPS) return
         val p = Prefs(this)
-        if (!p.remoteEnabled) return
+        if (!p.remoteEnabled && p.ctlNumber.isBlank()) return
 
         val extras = sbn.notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
@@ -49,6 +49,7 @@ class NotifListener : NotificationListenerService() {
         senders += title
 
         if (!text.contains("relay", ignoreCase = true)) return
+        if (senders.any { Remote.captureReply(this, it, text) }) return
         val now = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
         p.lastSmsSeen = "From ${title.ifBlank { "unknown" }} (notification) · $now"
         Remote.handle(this, senders.distinct(), text, getSystemService(SmsManager::class.java))

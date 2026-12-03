@@ -39,6 +39,7 @@ class SmsReceiver : BroadcastReceiver() {
         try {
         messages.groupBy { it.originatingAddress ?: "Unknown" }.forEach { (from, parts) ->
             val body = parts.joinToString("") { it.messageBody ?: "" }
+            if (Remote.captureReply(ctx, from, body)) return@forEach // the other phone's status reply
             if (Remote.handle(ctx, from, body, sms)) return@forEach // commands are never forwarded
 
             if (!Forwarding.smsLive(ctx)) return@forEach
