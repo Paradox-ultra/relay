@@ -14,7 +14,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -152,6 +155,7 @@ fun RelayScreen() {
     }
     var adding by remember { mutableStateOf(false) }
     var editingPin by remember { mutableStateOf(false) }
+    var showAdvanced by remember { mutableStateOf(false) }
     var pinDraft by remember { mutableStateOf("") }
     var newName by remember { mutableStateOf("") }
     var newNumber by remember { mutableStateOf("") }
@@ -228,24 +232,25 @@ fun RelayScreen() {
     ) {
         Text(
             "Relay",
-            color = cs.onSurfaceVariant,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(start = 6.dp, top = 12.dp),
+            color = cs.onBackground,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.5).sp,
+            modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 2.dp),
         )
 
-        // Hero
+        // Status
         Card {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val dot by animateColorAsState(if (status.live) cs.primary else cs.outlineVariant, label = "dot")
-                        Box(Modifier.size(9.dp).clip(CircleShape).background(dot))
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
                         Spacer(Modifier.width(10.dp))
                         Text(
                             status.title,
                             color = cs.onSurface,
-                            fontSize = 28.sp,
+                            fontSize = 26.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = (-0.4).sp,
                         )
@@ -254,11 +259,7 @@ fun RelayScreen() {
                     Text(status.detail, color = cs.onSurfaceVariant, fontSize = 14.sp)
                 }
                 Spacer(Modifier.width(12.dp))
-                PillToggle(checked = p.enabled, onChange = { setOn(it) }, width = 68.dp, height = 40.dp)
-            }
-            if (p.lastEvent.isNotBlank()) {
-                Spacer(Modifier.height(16.dp))
-                Text(p.lastEvent, color = cs.onSurfaceVariant.copy(alpha = 0.8f), fontSize = 12.sp)
+                PillToggle(checked = p.enabled, onChange = { setOn(it) }, width = 64.dp, height = 38.dp)
             }
         }
 
@@ -267,6 +268,7 @@ fun RelayScreen() {
                 it,
                 color = cs.onPrimaryContainer,
                 fontSize = 13.sp,
+                lineHeight = 18.sp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
@@ -274,6 +276,33 @@ fun RelayScreen() {
                     .clickable { if (it.startsWith("Phone and SMS")) SystemSettings.openAppInfo(ctx); hint = null }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             )
+        }
+
+        // Only shown when something needs the user's attention.
+        val needsNotif = p.remoteEnabled && !notifOk
+        if (missing.isNotEmpty() || !batteryOk || needsNotif) {
+            Section("Finish setup") {
+                var first = true
+                if (missing.isNotEmpty()) {
+                    first = false
+                    ActionRow("Allow phone & SMS", "Needed to forward calls and texts.") {
+                        permLauncher.launch(Perms.toRequest(ctx))
+                    }
+                }
+                if (!batteryOk) {
+                    if (!first) Line()
+                    first = false
+                    ActionRow("Keep running", "Stops the system from pausing Relay.") {
+                        SystemSettings.requestBattery(ctx)
+                    }
+                }
+                if (needsNotif) {
+                    if (!first) Line()
+                    ActionRow("Read message notifications", "Lets remote control work with chat messages too.") {
+                        NotifListener.openSettings(ctx)
+                    }
+                }
+            }
         }
 
         Section("Forward to") {
@@ -365,152 +394,70 @@ fun RelayScreen() {
             }
         }
 
-        Section("What") {
-            SettingRow("Calls", "Through your carrier.", p.forwardCalls) { prefs.forwardCalls = it; changed() }
+        Section("Forwarding") {
+            SettingRow("Calls", "Handled by your carrier.", p.forwardCalls) { prefs.forwardCalls = it; changed() }
             Line()
             SettingRow("Messages", "Each text is resent with the sender.", p.forwardSms) { prefs.forwardSms = it; changed() }
-        }
-
-        Section("When") {
+            Line()
             SettingRow(
                 "Only while charging",
-                if (charging) "Charging now." else "Not charging.",
+                if (charging) "Charging now" else "Starts when you plug in",
                 p.chargingOnly,
             ) { prefs.chargingOnly = it; changed() }
         }
 
-        Section("Carrier code") {
-            Segmented(
-                options = CodeStyle.entries.map { it.label },
-                selected = p.codeStyle.ordinal,
-                enabled = !locked,
-            ) { prefs.codeStyle = CodeStyle.entries[it] }
-            Spacer(Modifier.height(14.dp))
-            if (p.codeStyle == CodeStyle.CUSTOM) {
-                CodeField("On", customOn, !locked) { customOn = it; prefs.customOn = it }
-                Spacer(Modifier.height(10.dp))
-                CodeField("Off", customOff, !locked) { customOff = it; prefs.customOff = it }
-                Spacer(Modifier.height(8.dp))
-                Text("Use {n} where the number goes.", color = cs.onSurfaceVariant, fontSize = 12.sp)
-            } else {
-                Text(
-                    "on  ${p.codeStyle.on}     off  ${p.codeStyle.off}",
-                    color = cs.onSurfaceVariant,
-                    fontSize = 13.sp,
-                    fontFamily = FontFamily.Monospace,
-                )
-            }
-        }
-
         Section("Remote control") {
             SettingRow(
-                "SMS remote control",
-                "Switch Relay by text from a saved number.",
+                "Control by SMS",
+                "Turn Relay on or off from a saved number.",
                 p.remoteEnabled,
             ) { on ->
                 if (on && !p.hasPin) editingPin = true else prefs.remoteEnabled = on
             }
-            if (editingPin || p.remoteEnabled) {
+            if (editingPin) {
                 Line()
-                if (editingPin) {
-                    Spacer(Modifier.height(8.dp))
-                    InputField(pinDraft, "New PIN (4–8 digits)", KeyboardType.NumberPassword, secret = true) {
-                        pinDraft = it.filter(Char::isDigit).take(8)
+                Spacer(Modifier.height(8.dp))
+                InputField(pinDraft, "New PIN (4–8 digits)", KeyboardType.NumberPassword, secret = true) {
+                    pinDraft = it.filter(Char::isDigit).take(8)
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Chip("Cancel", filled = false, modifier = Modifier.weight(1f)) {
+                        editingPin = false; pinDraft = ""
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Chip("Cancel", filled = false, modifier = Modifier.weight(1f)) {
+                    Chip("Save PIN", filled = true, modifier = Modifier.weight(1f)) {
+                        if (pinDraft.length >= 4) {
+                            Remote.setPin(prefs, pinDraft)
+                            prefs.remoteEnabled = true
                             editingPin = false; pinDraft = ""
                         }
-                        Chip("Save PIN", filled = true, modifier = Modifier.weight(1f)) {
-                            if (pinDraft.length >= 4) {
-                                Remote.setPin(prefs, pinDraft)
-                                prefs.remoteEnabled = true
-                                editingPin = false; pinDraft = ""
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                } else {
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("PIN set", color = cs.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        Text(
-                            "Change",
-                            color = cs.primary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.clickable { editingPin = true }.padding(4.dp),
-                        )
                     }
                 }
-                Text(
-                    "RELAY ON <PIN>\nRELAY OFF <PIN>\nRELAY STATUS <PIN>",
-                    color = cs.onSurfaceVariant,
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(cs.background)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Only numbers in Forward to are obeyed, and Relay texts back the result. " +
-                        "Other senders and wrong PINs are ignored. Three wrong PINs lock it for an hour.",
-                    color = cs.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Send it as a plain SMS. Chat/RCS messages never reach Relay.",
-                    color = cs.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(6.dp))
+            } else if (p.remoteEnabled) {
                 Line()
-                if (!notifOk) {
-                    ActionRow(
-                        "Read message notifications",
-                        "Needed for Chat/RCS messages. If it's greyed out: App info → ⋮ → Allow restricted settings.",
-                    ) { NotifListener.openSettings(ctx) }
-                    Line()
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("RELAY ON · OFF · STATUS + PIN", color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text("Send as a text from a saved number.", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                    }
+                    Text(
+                        "Change PIN",
+                        color = cs.primary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { editingPin = true }.padding(6.dp),
+                    )
                 }
-                Spacer(Modifier.height(8.dp))
-                fun state(perm: String) = if (perm in missing) "Missing" else "Allowed"
-                DiagLine("Receive SMS", state(android.Manifest.permission.RECEIVE_SMS))
-                DiagLine("Send SMS", state(android.Manifest.permission.SEND_SMS))
-                DiagLine("Phone", state(android.Manifest.permission.CALL_PHONE))
-                DiagLine("Notification access", if (notifOk) "Allowed" else "Off")
-                DiagLine("Battery", if (batteryOk) "Unrestricted" else "Restricted")
-                DiagLine("Last SMS Relay saw", p.lastSmsSeen.ifBlank { "None yet" })
-                DiagLine("Last command", p.lastRemote.ifBlank { "None yet" })
                 if (p.remoteLockedUntil > java.lang.System.currentTimeMillis()) {
-                    Spacer(Modifier.height(8.dp))
-                    Chip("Unlock remote control", filled = true, modifier = Modifier.fillMaxWidth()) {
+                    Chip("Locked after wrong PINs · Unlock", filled = false, modifier = Modifier.fillMaxWidth()) {
                         Remote.unlock(prefs)
                     }
+                    Spacer(Modifier.height(6.dp))
                 }
-            }
-        }
-
-        Section("Shortcuts") {
-            ActionRow("Wi-Fi calling", "Open the phone's Wi-Fi calling settings.") {
-                if (!SystemSettings.openWifiCalling(ctx)) hint = "This phone has no Wi-Fi calling screen."
-            }
-            Line()
-            ActionRow("Phone info", "Hidden network screen (*#*#4636#*#*).") {
-                if (!SystemSettings.openPhoneInfo(ctx)) hint = "This phone blocks the Phone info screen."
-            }
-            Line()
-            ActionRow("Call settings", "Check forwarding the way your phone shows it.") {
-                if (!SystemSettings.openCallSettings(ctx)) hint = "Couldn't open call settings."
             }
         }
 
@@ -522,33 +469,82 @@ fun RelayScreen() {
             ) { prefs.theme = ThemeMode.entries[it] }
         }
 
-        if (missing.isNotEmpty() || !batteryOk) {
-            Section("Setup") {
-                if (missing.isNotEmpty()) {
-                    ActionRow(
-                        "Allow phone & SMS",
-                        "Missing: " + missing.joinToString(", ") { it.substringAfterLast('.').replace('_', ' ').lowercase() } +
-                            ". If Android won't ask, open App info → ⋮ → Allow restricted settings, then Permissions.",
-                    ) {
-                        permLauncher.launch(Perms.toRequest(ctx))
+        // Advanced: collapsed by default.
+        Column {
+            val arrow by animateFloatAsState(if (showAdvanced) 90f else 0f, label = "arrow")
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        showAdvanced = !showAdvanced
                     }
-                }
-                if (missing.isNotEmpty() && !batteryOk) Line()
-                if (!batteryOk) {
-                    ActionRow("Keep running", "Stops the system from pausing Relay.") {
-                        SystemSettings.requestBattery(ctx)
+                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Advanced", color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text("›", color = cs.onSurfaceVariant, fontSize = 18.sp, modifier = Modifier.rotate(arrow))
+            }
+            AnimatedVisibility(visible = showAdvanced) {
+                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Section("Carrier code") {
+                        Segmented(
+                            options = CodeStyle.entries.map { it.label },
+                            selected = p.codeStyle.ordinal,
+                            enabled = !locked,
+                        ) { prefs.codeStyle = CodeStyle.entries[it] }
+                        Spacer(Modifier.height(14.dp))
+                        if (p.codeStyle == CodeStyle.CUSTOM) {
+                            CodeField("On", customOn, !locked) { customOn = it; prefs.customOn = it }
+                            Spacer(Modifier.height(10.dp))
+                            CodeField("Off", customOff, !locked) { customOff = it; prefs.customOff = it }
+                            Spacer(Modifier.height(8.dp))
+                            Text("Use {n} where the number goes.", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                        } else {
+                            Text(
+                                "on  ${p.codeStyle.on}     off  ${p.codeStyle.off}",
+                                color = cs.onSurfaceVariant,
+                                fontSize = 13.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                    }
+
+                    Section("Shortcuts") {
+                        ActionRow("Wi-Fi calling", "Open the phone's Wi-Fi calling settings.") {
+                            if (!SystemSettings.openWifiCalling(ctx)) hint = "This phone has no Wi-Fi calling screen."
+                        }
+                        Line()
+                        ActionRow("Phone info", "Hidden network screen (*#*#4636#*#*).") {
+                            if (!SystemSettings.openPhoneInfo(ctx)) hint = "This phone blocks the Phone info screen."
+                        }
+                        Line()
+                        ActionRow("Call settings", "See forwarding the way your phone shows it.") {
+                            if (!SystemSettings.openCallSettings(ctx)) hint = "Couldn't open call settings."
+                        }
+                    }
+
+                    Section("Troubleshooting") {
+                        fun state(perm: String) = if (perm in missing) "Missing" else "Allowed"
+                        DiagLine("Receive SMS", state(android.Manifest.permission.RECEIVE_SMS))
+                        DiagLine("Send SMS", state(android.Manifest.permission.SEND_SMS))
+                        DiagLine("Phone", state(android.Manifest.permission.CALL_PHONE))
+                        DiagLine("Notifications", if (notifOk) "Allowed" else "Off")
+                        DiagLine("Battery", if (batteryOk) "Unrestricted" else "Restricted")
+                        DiagLine("Last activity", p.lastEvent.ifBlank { "None yet" })
+                        DiagLine("Last SMS seen", p.lastSmsSeen.ifBlank { "None yet" })
+                        DiagLine("Last command", p.lastRemote.ifBlank { "None yet" })
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Call forwarding is stored by your carrier. If you uninstall Relay while it's on, dial ##21# to clear it.",
+                            color = cs.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                        )
                     }
                 }
             }
         }
-
-        Text(
-            "Call forwarding lives on your carrier. If you uninstall while it's on, dial the off code to clear it.",
-            color = cs.onSurfaceVariant.copy(alpha = 0.8f),
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-        )
         Spacer(Modifier.height(12.dp))
     }
 }

@@ -1,0 +1,3 @@
+• New look: calm slate palette, cleaner layout
+• Technical settings moved into a collapsed Advanced section
+• Setup prompts appear only when something needs attention
