@@ -17,7 +17,19 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      - name: Decrypt release key
+        env:
+          RELAY_SIGNING_PASSWORD: ${{ secrets.RELAY_SIGNING_PASSWORD }}
+        run: |
+          if [ -n "$RELAY_SIGNING_PASSWORD" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -in app/release.jks.enc -out app/release.jks -pass env:RELAY_SIGNING_PASSWORD
+            echo "Signing with the permanent release key"
+          else
+            echo "::warning::RELAY_SIGNING_PASSWORD not set; falling back to a throwaway debug key"
+          fi
       - name: Build release APK
+        env:
+          RELAY_SIGNING_PASSWORD: ${{ secrets.RELAY_SIGNING_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease -PdebugSign --no-daemon --stacktrace

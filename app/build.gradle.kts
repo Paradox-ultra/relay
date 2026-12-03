@@ -17,6 +17,20 @@ android {
         // Pure Kotlin, no native code: runs on 32-bit (armeabi-v7a) and 64-bit phones alike.
     }
 
+    signingConfigs {
+        // Permanent release key: app/release.jks is decrypted in CI from release.jks.enc
+        // using the RELAY_SIGNING_PASSWORD secret. Same key every build, so updates install over each other.
+        create("release") {
+            val pw = System.getenv("RELAY_SIGNING_PASSWORD")
+            if (pw != null && file("release.jks").exists()) {
+                storeFile = file("release.jks")
+                storePassword = pw
+                keyAlias = "relay"
+                keyPassword = pw
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -24,7 +38,9 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // CI passes -PdebugSign so the GitHub APK installs directly.
             // F-Droid builds unsigned and signs with its own key.
-            if (project.hasProperty("debugSign")) signingConfig = signingConfigs.getByName("debug")
+            val release = signingConfigs.getByName("release")
+            if (release.storeFile != null) signingConfig = release
+            else if (project.hasProperty("debugSign")) signingConfig = signingConfigs.getByName("debug")
         }
     }
 
