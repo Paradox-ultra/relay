@@ -7,45 +7,45 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-// Calm neutrals with one muted slate-indigo accent.
+// Monochrome: soft greys, with black/white as the only "accent".
 private val Light = lightColorScheme(
-    background = Color(0xFFF5F5F7),
+    background = Color(0xFFF4F4F5),
     surface = Color(0xFFFFFFFF),
-    onBackground = Color(0xFF17181C),
-    onSurface = Color(0xFF17181C),
-    onSurfaceVariant = Color(0xFF858A94),
-    outlineVariant = Color(0xFFE4E5EA),
-    primary = Color(0xFF5561B8),
+    onBackground = Color(0xFF111113),
+    onSurface = Color(0xFF111113),
+    onSurfaceVariant = Color(0xFF8A8A90),
+    outlineVariant = Color(0xFFE4E4E7),
+    primary = Color(0xFF18181B),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFECEEFB),
-    onPrimaryContainer = Color(0xFF2E3577),
+    primaryContainer = Color(0xFFEDEDEF),
+    onPrimaryContainer = Color(0xFF18181B),
 )
 
 private val Dark = darkColorScheme(
-    background = Color(0xFF0E0F12),
-    surface = Color(0xFF17181C),
-    onBackground = Color(0xFFECEDF1),
-    onSurface = Color(0xFFECEDF1),
-    onSurfaceVariant = Color(0xFF8B8F99),
-    outlineVariant = Color(0xFF2A2C33),
-    primary = Color(0xFFA6B0F2),
-    onPrimary = Color(0xFF1A1F4D),
-    primaryContainer = Color(0xFF252A45),
-    onPrimaryContainer = Color(0xFFDCE0FC),
+    background = Color(0xFF0D0D0F),
+    surface = Color(0xFF18181B),
+    onBackground = Color(0xFFF2F2F3),
+    onSurface = Color(0xFFF2F2F3),
+    onSurfaceVariant = Color(0xFF8E8E95),
+    outlineVariant = Color(0xFF2A2A2E),
+    primary = Color(0xFFF2F2F3),
+    onPrimary = Color(0xFF111113),
+    primaryContainer = Color(0xFF26262A),
+    onPrimaryContainer = Color(0xFFF2F2F3),
 )
 
 // AMOLED: true black background, near-black cards.
 private val Black = darkColorScheme(
     background = Color(0xFF000000),
-    surface = Color(0xFF111215),
-    onBackground = Color(0xFFECEDF1),
-    onSurface = Color(0xFFECEDF1),
-    onSurfaceVariant = Color(0xFF8B8F99),
-    outlineVariant = Color(0xFF24262C),
-    primary = Color(0xFFA6B0F2),
-    onPrimary = Color(0xFF1A1F4D),
-    primaryContainer = Color(0xFF1C2038),
-    onPrimaryContainer = Color(0xFFDCE0FC),
+    surface = Color(0xFF121214),
+    onBackground = Color(0xFFF2F2F3),
+    onSurface = Color(0xFFF2F2F3),
+    onSurfaceVariant = Color(0xFF8E8E95),
+    outlineVariant = Color(0xFF242427),
+    primary = Color(0xFFF2F2F3),
+    onPrimary = Color(0xFF111113),
+    primaryContainer = Color(0xFF1F1F22),
+    onPrimaryContainer = Color(0xFFF2F2F3),
 )
 
 @Composable

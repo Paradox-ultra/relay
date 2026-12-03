@@ -1,0 +1,3 @@
+• Redesign: one calm screen with a big power button and a short list
+• Each setting opens its own page
+• Monochrome look with light, dark and AMOLED black

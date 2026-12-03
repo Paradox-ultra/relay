@@ -10,6 +10,19 @@ import android.os.Bundle
 import android.provider.ContactsContract
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -155,7 +168,7 @@ fun RelayScreen() {
     }
     var adding by remember { mutableStateOf(false) }
     var editingPin by remember { mutableStateOf(false) }
-    var showAdvanced by remember { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf<Page?>(null) }
     var ctlEditing by remember { mutableStateOf(false) }
     var ctlNumberDraft by remember { mutableStateOf("") }
     var ctlNameDraft by remember { mutableStateOf("") }
@@ -231,6 +244,19 @@ fun RelayScreen() {
     val status = Forwarding.status(p, charging)
     val locked = p.enabled
 
+    BackHandler(enabled = page != null) { page = null }
+
+    AnimatedContent(
+        targetState = page,
+        transitionSpec = {
+            if (targetState != null) {
+                (slideInHorizontally { it / 6 } + fadeIn()) togetherWith fadeOut()
+            } else {
+                fadeIn() togetherWith (slideOutHorizontally { it / 6 } + fadeOut())
+            }
+        },
+        label = "page",
+    ) { pg ->
     Column(
         Modifier
             .fillMaxSize()
@@ -240,408 +266,525 @@ fun RelayScreen() {
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Text(
-            "Relay",
-            color = cs.onBackground,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.5).sp,
-            modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 2.dp),
-        )
-
-        // Status
-        Card {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val dot by animateColorAsState(if (status.live) cs.primary else cs.outlineVariant, label = "dot")
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            status.title,
-                            color = cs.onSurface,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.4).sp,
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(status.detail, color = cs.onSurfaceVariant, fontSize = 14.sp)
-                }
-                Spacer(Modifier.width(12.dp))
-                PillToggle(checked = p.enabled, onChange = { setOn(it) }, width = 64.dp, height = 38.dp)
-            }
-        }
-
-        hint?.let {
+        if (pg == null) {
             Text(
-                it,
-                color = cs.onPrimaryContainer,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(cs.primaryContainer)
-                    .clickable { if (it.startsWith("Phone and SMS")) SystemSettings.openAppInfo(ctx); hint = null }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                "Relay",
+                color = cs.onBackground,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.3).sp,
+                modifier = Modifier.padding(start = 4.dp, top = 16.dp),
             )
-        }
 
-        // Only shown when something needs the user's attention.
-        val needsNotif = p.remoteEnabled && !notifOk
-        if (missing.isNotEmpty() || !batteryOk || needsNotif) {
-            Section("Finish setup") {
-                var first = true
-                if (missing.isNotEmpty()) {
-                    first = false
-                    ActionRow("Allow phone & SMS", "Needed to forward calls and texts.") {
-                        permLauncher.launch(Perms.toRequest(ctx))
-                    }
-                }
-                if (!batteryOk) {
-                    if (!first) Line()
-                    first = false
-                    ActionRow("Keep running", "Stops the system from pausing Relay.") {
-                        SystemSettings.requestBattery(ctx)
-                    }
-                }
-                if (needsNotif) {
-                    if (!first) Line()
-                    ActionRow("Read message notifications", "Lets remote control work with chat messages too.") {
-                        NotifListener.openSettings(ctx)
-                    }
-                }
+            // Power
+            Column(
+                Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                PowerButton(on = p.enabled, live = status.live) { setOn(!p.enabled) }
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    status.title,
+                    color = cs.onSurface,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.3).sp,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(status.detail, color = cs.onSurfaceVariant, fontSize = 14.sp)
             }
-        }
 
-        Section("Forward to") {
-            p.saved.forEachIndexed { i, entry ->
-                if (i > 0) Line()
-                SavedRow(
-                    entry = entry,
-                    selected = Forwarding.sameNumber(entry.number, p.number),
-                    enabled = !locked,
-                    onSelect = { prefs.number = entry.number; hint = null },
-                    onDelete = {
-                        val rest = prefs.saved.filterIndexed { j, _ -> j != i }
-                        prefs.saved = rest
-                        if (Forwarding.sameNumber(entry.number, prefs.number)) prefs.number = rest.firstOrNull()?.number ?: ""
-                    },
+            hint?.let {
+                Text(
+                    it,
+                    color = cs.onPrimaryContainer,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(cs.primaryContainer)
+                        .clickable { if (it.startsWith("Phone and SMS")) SystemSettings.openAppInfo(ctx); hint = null }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             }
-            if (!locked) {
-                if (p.saved.isNotEmpty()) Line()
-                if (adding) {
-                    Spacer(Modifier.height(6.dp))
-                    InputField(newName, "Name (optional)", KeyboardType.Text) { newName = it.take(24) }
-                    Spacer(Modifier.height(8.dp))
-                    InputField(newNumber, "+91 98765 43210", KeyboardType.Phone) {
-                        newNumber = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(20)
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Chip("Cancel", filled = false, modifier = Modifier.weight(1f)) {
-                            adding = false; newName = ""; newNumber = ""
+
+            // Only shown when something needs the user's attention.
+            val needsNotif = p.remoteEnabled && !notifOk
+            if (missing.isNotEmpty() || !batteryOk || needsNotif) {
+                Section("Finish setup") {
+                    var first = true
+                    if (missing.isNotEmpty()) {
+                        first = false
+                        ActionRow("Allow phone & SMS", "Needed to forward calls and texts.") {
+                            permLauncher.launch(Perms.toRequest(ctx))
                         }
-                        Chip("Save", filled = true, modifier = Modifier.weight(1f)) {
-                            val num = Forwarding.clean(newNumber)
-                            if (num.length >= 6) {
-                                prefs.saved = prefs.saved.filterNot { Forwarding.sameNumber(it.number, num) } +
-                                    Saved(newName.trim(), num)
-                                prefs.number = num
-                                adding = false; newName = ""; newNumber = ""; hint = null
+                    }
+                    if (!batteryOk) {
+                        if (!first) Line()
+                        first = false
+                        ActionRow("Keep running", "Stops the system from pausing Relay.") {
+                            SystemSettings.requestBattery(ctx)
+                        }
+                    }
+                    if (needsNotif) {
+                        if (!first) Line()
+                        ActionRow("Read message notifications", "Lets remote control work with chat messages too.") {
+                            NotifListener.openSettings(ctx)
+                        }
+                    }
+                }
+            }
+
+
+            val selected = p.saved.firstOrNull { Forwarding.sameNumber(it.number, p.number) }
+            Section {
+                ListRow("Forward to", selected?.title ?: Forwarding.clean(p.number).ifBlank { "Not set" }) { page = Page.FORWARD_TO }
+                Line()
+                ListRow(
+                    "What",
+                    listOfNotNull("Calls".takeIf { p.forwardCalls }, "Texts".takeIf { p.forwardSms })
+                        .joinToString(", ").ifEmpty { "Nothing" },
+                ) { page = Page.WHAT }
+                Line()
+                ListRow("When", if (p.chargingOnly) "While charging" else "Always") { page = Page.WHEN }
+            }
+            Section {
+                ListRow("Remote control", if (p.remoteEnabled) "On" else "Off") { page = Page.REMOTE }
+                Line()
+                ListRow("Other phone", p.ctlName.ifBlank { p.ctlNumber }.ifBlank { "Not set" }) { page = Page.OTHER }
+            }
+            Section {
+                ListRow("Appearance", p.theme.label) { page = Page.APPEARANCE }
+                Line()
+                ListRow("Advanced", "") { page = Page.ADVANCED }
+            }
+        } else {
+            PageHeader(pg.title) { page = null }
+            when (pg) {
+                Page.FORWARD_TO -> {
+                    Section {
+                        p.saved.forEachIndexed { i, entry ->
+                            if (i > 0) Line()
+                            SavedRow(
+                                entry = entry,
+                                selected = Forwarding.sameNumber(entry.number, p.number),
+                                enabled = !locked,
+                                onSelect = { prefs.number = entry.number; hint = null },
+                                onDelete = {
+                                    val rest = prefs.saved.filterIndexed { j, _ -> j != i }
+                                    prefs.saved = rest
+                                    if (Forwarding.sameNumber(entry.number, prefs.number)) prefs.number = rest.firstOrNull()?.number ?: ""
+                                },
+                            )
+                        }
+                        if (!locked) {
+                            if (p.saved.isNotEmpty()) Line()
+                            if (adding) {
+                                Spacer(Modifier.height(6.dp))
+                                InputField(newName, "Name (optional)", KeyboardType.Text) { newName = it.take(24) }
+                                Spacer(Modifier.height(8.dp))
+                                InputField(newNumber, "+91 98765 43210", KeyboardType.Phone) {
+                                    newNumber = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(20)
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Chip("Cancel", filled = false, modifier = Modifier.weight(1f)) {
+                                        adding = false; newName = ""; newNumber = ""
+                                    }
+                                    Chip("Save", filled = true, modifier = Modifier.weight(1f)) {
+                                        val num = Forwarding.clean(newNumber)
+                                        if (num.length >= 6) {
+                                            prefs.saved = prefs.saved.filterNot { Forwarding.sameNumber(it.number, num) } +
+                                                Saved(newName.trim(), num)
+                                            prefs.number = num
+                                            adding = false; newName = ""; newNumber = ""; hint = null
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                            } else {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        Modifier
+                                            .weight(1f)
+                                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { adding = true }
+                                            .padding(vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text("+", color = cs.primary, fontSize = 20.sp, modifier = Modifier.width(34.dp))
+                                        Text("Add number", color = cs.primary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                    }
+                                    Text(
+                                        "From contacts",
+                                        color = cs.onPrimaryContainer,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(cs.primaryContainer)
+                                            .clickable {
+                                                try {
+                                                    contactPicker.launch(
+                                                        Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                                                    )
+                                                } catch (e: Exception) {
+                                                    hint = "No contacts app found."
+                                                }
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                                    )
+                                }
+                            }
+                        } else {
+                            Spacer(Modifier.height(6.dp))
+                            Text("Turn off to change.", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                        }
+                    }
+
+                    if (sims.size > 1) {
+                        Section("Forward from") {
+                            Segmented(
+                                options = sims.map { it.label },
+                                selected = sims.indexOfFirst { it.id == p.simId },
+                                enabled = !locked,
+                            ) { prefs.simId = sims[it].id }
+                        }
+                    }
+
+                }
+                Page.WHAT -> {
+                    Section {
+                        SettingRow("Calls", "Handled by your carrier.", p.forwardCalls) { prefs.forwardCalls = it; changed() }
+                        Line()
+                        SettingRow("Texts", "Each text is resent with the sender.", p.forwardSms) { prefs.forwardSms = it; changed() }
+                    }
+                }
+                Page.WHEN -> {
+                    Section {
+                        SettingRow(
+                            "Only while charging",
+                            if (charging) "Charging now" else "Starts when you plug in",
+                            p.chargingOnly,
+                        ) { prefs.chargingOnly = it; changed() }
+                    }
+                    Note("Turn this on to forward only while this phone is on the charger, and stop when you unplug it.")
+                }
+                Page.REMOTE -> {
+                    Section {
+                        SettingRow(
+                            "Control by SMS",
+                            "Turn Relay on or off from a saved number.",
+                            p.remoteEnabled,
+                        ) { on ->
+                            if (on && !p.hasPin) editingPin = true else prefs.remoteEnabled = on
+                        }
+                        if (editingPin) {
+                            Line()
+                            Spacer(Modifier.height(8.dp))
+                            InputField(pinDraft, "New PIN (4–8 digits)", KeyboardType.NumberPassword, secret = true) {
+                                pinDraft = it.filter(Char::isDigit).take(8)
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Chip("Cancel", filled = false, modifier = Modifier.weight(1f)) {
+                                    editingPin = false; pinDraft = ""
+                                }
+                                Chip("Save PIN", filled = true, modifier = Modifier.weight(1f)) {
+                                    if (pinDraft.length >= 4) {
+                                        Remote.setPin(prefs, pinDraft)
+                                        prefs.remoteEnabled = true
+                                        editingPin = false; pinDraft = ""
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        } else if (p.remoteEnabled) {
+                            Line()
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("RELAY ON · OFF · STATUS + PIN", color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                    Text("Send as a text from a saved number.", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                                }
+                                Text(
+                                    "Change PIN",
+                                    color = cs.primary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { editingPin = true }.padding(6.dp),
+                                )
+                            }
+                            if (p.remoteLockedUntil > java.lang.System.currentTimeMillis()) {
+                                Chip("Locked after wrong PINs · Unlock", filled = false, modifier = Modifier.fillMaxWidth()) {
+                                    Remote.unlock(prefs)
+                                }
+                                Spacer(Modifier.height(6.dp))
                             }
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
-                } else {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Row(
-                            Modifier
-                                .weight(1f)
-                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { adding = true }
-                                .padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("+", color = cs.primary, fontSize = 20.sp, modifier = Modifier.width(34.dp))
-                            Text("Add number", color = cs.primary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                        }
-                        Text(
-                            "From contacts",
-                            color = cs.onPrimaryContainer,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(cs.primaryContainer)
-                                .clickable {
-                                    try {
-                                        contactPicker.launch(
-                                            Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
-                                        )
-                                    } catch (e: Exception) {
-                                        hint = "No contacts app found."
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
-                        )
-                    }
-                }
-            } else {
-                Spacer(Modifier.height(6.dp))
-                Text("Turn off to change.", color = cs.onSurfaceVariant, fontSize = 12.sp)
-            }
-        }
 
-        if (sims.size > 1) {
-            Section("Forward from") {
-                Segmented(
-                    options = sims.map { it.label },
-                    selected = sims.indexOfFirst { it.id == p.simId },
-                    enabled = !locked,
-                ) { prefs.simId = sims[it].id }
-            }
-        }
-
-        Section("Forwarding") {
-            SettingRow("Calls", "Handled by your carrier.", p.forwardCalls) { prefs.forwardCalls = it; changed() }
-            Line()
-            SettingRow("Messages", "Each text is resent with the sender.", p.forwardSms) { prefs.forwardSms = it; changed() }
-            Line()
-            SettingRow(
-                "Only while charging",
-                if (charging) "Charging now" else "Starts when you plug in",
-                p.chargingOnly,
-            ) { prefs.chargingOnly = it; changed() }
-        }
-
-        Section("Remote control") {
-            SettingRow(
-                "Control by SMS",
-                "Turn Relay on or off from a saved number.",
-                p.remoteEnabled,
-            ) { on ->
-                if (on && !p.hasPin) editingPin = true else prefs.remoteEnabled = on
-            }
-            if (editingPin) {
-                Line()
-                Spacer(Modifier.height(8.dp))
-                InputField(pinDraft, "New PIN (4–8 digits)", KeyboardType.NumberPassword, secret = true) {
-                    pinDraft = it.filter(Char::isDigit).take(8)
+                    Note("Text RELAY ON, RELAY OFF or RELAY STATUS with your PIN from a number in Forward to. Other senders and wrong PINs are ignored, and three wrong PINs lock it for an hour.")
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Chip("Cancel", filled = false, modifier = Modifier.weight(1f)) {
-                        editingPin = false; pinDraft = ""
-                    }
-                    Chip("Save PIN", filled = true, modifier = Modifier.weight(1f)) {
-                        if (pinDraft.length >= 4) {
-                            Remote.setPin(prefs, pinDraft)
-                            prefs.remoteEnabled = true
-                            editingPin = false; pinDraft = ""
-                        }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-            } else if (p.remoteEnabled) {
-                Line()
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("RELAY ON · OFF · STATUS + PIN", color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        Text("Send as a text from a saved number.", color = cs.onSurfaceVariant, fontSize = 13.sp)
-                    }
-                    Text(
-                        "Change PIN",
-                        color = cs.primary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { editingPin = true }.padding(6.dp),
-                    )
-                }
-                if (p.remoteLockedUntil > java.lang.System.currentTimeMillis()) {
-                    Chip("Locked after wrong PINs · Unlock", filled = false, modifier = Modifier.fillMaxWidth()) {
-                        Remote.unlock(prefs)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                }
-            }
-        }
-
-        Section("Other phone") {
-            val configured = p.ctlNumber.isNotBlank() && p.ctlHasPin
-            if (!configured || ctlEditing) {
-                Text(
-                    "Switch Relay on your other phone from here. It needs Relay with SMS control on, " +
-                        "and this phone's number saved in its Forward to list.",
-                    color = cs.onSurfaceVariant,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
-                        InputField(ctlNumberDraft, "Other phone's number", KeyboardType.Phone) {
-                            ctlNumberDraft = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(20)
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Chip("Contacts", filled = false, modifier = Modifier.width(96.dp)) {
-                        pickForCtl = true
-                        try {
-                            contactPicker.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
-                        } catch (e: Exception) {
-                            pickForCtl = false; hint = "No contacts app found."
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                InputField(ctlNameDraft, "Name (optional)", KeyboardType.Text) { ctlNameDraft = it.take(24) }
-                Spacer(Modifier.height(8.dp))
-                InputField(ctlPinDraft, "Its Relay PIN", KeyboardType.NumberPassword, secret = true) {
-                    ctlPinDraft = it.filter(Char::isDigit).take(8)
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (configured) {
-                        Chip("Cancel", filled = false, modifier = Modifier.weight(1f)) { ctlEditing = false }
-                    }
-                    Chip("Save", filled = true, modifier = Modifier.weight(1f)) {
-                        val num = Forwarding.clean(ctlNumberDraft)
-                        if (num.length >= 6 && ctlPinDraft.length >= 4) {
-                            prefs.ctlNumber = num
-                            prefs.ctlName = ctlNameDraft.trim()
-                            prefs.ctlPin = ctlPinDraft
-                            prefs.ctlLastReply = ""
-                            ctlEditing = false; ctlPinDraft = ""
-                        } else {
-                            hint = "Add the other phone's number and its 4–8 digit PIN."
-                        }
-                    }
-                }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(p.ctlName.ifBlank { p.ctlNumber }, color = cs.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                        if (p.ctlName.isNotBlank()) Text(p.ctlNumber, color = cs.onSurfaceVariant, fontSize = 13.sp)
-                    }
-                    Text(
-                        "Edit",
-                        color = cs.primary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
-                            ctlNumberDraft = p.ctlNumber; ctlNameDraft = p.ctlName; ctlPinDraft = ""; ctlEditing = true
-                        }.padding(6.dp),
-                    )
-                }
-                Spacer(Modifier.height(14.dp))
-                fun send(cmd: String) {
-                    if (android.Manifest.permission.SEND_SMS in missing) {
-                        permLauncher.launch(Perms.toRequest(ctx)); return
-                    }
-                    if (!Remote.sendTo(ctx, cmd)) hint = "Couldn't send the text. Check your SIM and SMS balance."
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Chip("Turn on", filled = true, modifier = Modifier.weight(1f)) { send("ON") }
-                    Chip("Turn off", filled = false, modifier = Modifier.weight(1f)) { send("OFF") }
-                    Chip("Status", filled = false, modifier = Modifier.weight(1f)) { send("STATUS") }
-                }
-                if (p.ctlLastReply.isNotBlank()) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(p.ctlLastReply, color = cs.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp)
-                }
-            }
-        }
-
-        Section("Appearance") {
-            Segmented(
-                options = ThemeMode.entries.map { it.label },
-                selected = p.theme.ordinal,
-                enabled = true,
-            ) { prefs.theme = ThemeMode.entries[it] }
-        }
-
-        // Advanced: collapsed by default.
-        Column {
-            val arrow by animateFloatAsState(if (showAdvanced) 90f else 0f, label = "arrow")
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                        showAdvanced = !showAdvanced
-                    }
-                    .padding(horizontal = 6.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Advanced", color = cs.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                Text("›", color = cs.onSurfaceVariant, fontSize = 18.sp, modifier = Modifier.rotate(arrow))
-            }
-            AnimatedVisibility(visible = showAdvanced) {
-                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Section("Carrier code") {
-                        Segmented(
-                            options = CodeStyle.entries.map { it.label },
-                            selected = p.codeStyle.ordinal,
-                            enabled = !locked,
-                        ) { prefs.codeStyle = CodeStyle.entries[it] }
-                        Spacer(Modifier.height(14.dp))
-                        if (p.codeStyle == CodeStyle.CUSTOM) {
-                            CodeField("On", customOn, !locked) { customOn = it; prefs.customOn = it }
-                            Spacer(Modifier.height(10.dp))
-                            CodeField("Off", customOff, !locked) { customOff = it; prefs.customOff = it }
-                            Spacer(Modifier.height(8.dp))
-                            Text("Use {n} where the number goes.", color = cs.onSurfaceVariant, fontSize = 12.sp)
-                        } else {
+                Page.OTHER -> {
+                    Section {
+                        val configured = p.ctlNumber.isNotBlank() && p.ctlHasPin
+                        if (!configured || ctlEditing) {
                             Text(
-                                "on  ${p.codeStyle.on}     off  ${p.codeStyle.off}",
+                                "Switch Relay on your other phone from here. It needs Relay with SMS control on, " +
+                                    "and this phone's number saved in its Forward to list.",
                                 color = cs.onSurfaceVariant,
                                 fontSize = 13.sp,
-                                fontFamily = FontFamily.Monospace,
+                                lineHeight = 18.sp,
                             )
+                            Spacer(Modifier.height(12.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f)) {
+                                    InputField(ctlNumberDraft, "Other phone's number", KeyboardType.Phone) {
+                                        ctlNumberDraft = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(20)
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Chip("Contacts", filled = false, modifier = Modifier.width(96.dp)) {
+                                    pickForCtl = true
+                                    try {
+                                        contactPicker.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
+                                    } catch (e: Exception) {
+                                        pickForCtl = false; hint = "No contacts app found."
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            InputField(ctlNameDraft, "Name (optional)", KeyboardType.Text) { ctlNameDraft = it.take(24) }
+                            Spacer(Modifier.height(8.dp))
+                            InputField(ctlPinDraft, "Its Relay PIN", KeyboardType.NumberPassword, secret = true) {
+                                ctlPinDraft = it.filter(Char::isDigit).take(8)
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (configured) {
+                                    Chip("Cancel", filled = false, modifier = Modifier.weight(1f)) { ctlEditing = false }
+                                }
+                                Chip("Save", filled = true, modifier = Modifier.weight(1f)) {
+                                    val num = Forwarding.clean(ctlNumberDraft)
+                                    if (num.length >= 6 && ctlPinDraft.length >= 4) {
+                                        prefs.ctlNumber = num
+                                        prefs.ctlName = ctlNameDraft.trim()
+                                        prefs.ctlPin = ctlPinDraft
+                                        prefs.ctlLastReply = ""
+                                        ctlEditing = false; ctlPinDraft = ""
+                                    } else {
+                                        hint = "Add the other phone's number and its 4–8 digit PIN."
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(p.ctlName.ifBlank { p.ctlNumber }, color = cs.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                                    if (p.ctlName.isNotBlank()) Text(p.ctlNumber, color = cs.onSurfaceVariant, fontSize = 13.sp)
+                                }
+                                Text(
+                                    "Edit",
+                                    color = cs.primary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                                        ctlNumberDraft = p.ctlNumber; ctlNameDraft = p.ctlName; ctlPinDraft = ""; ctlEditing = true
+                                    }.padding(6.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            fun send(cmd: String) {
+                                if (android.Manifest.permission.SEND_SMS in missing) {
+                                    permLauncher.launch(Perms.toRequest(ctx)); return
+                                }
+                                if (!Remote.sendTo(ctx, cmd)) hint = "Couldn't send the text. Check your SIM and SMS balance."
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Chip("Turn on", filled = true, modifier = Modifier.weight(1f)) { send("ON") }
+                                Chip("Turn off", filled = false, modifier = Modifier.weight(1f)) { send("OFF") }
+                                Chip("Status", filled = false, modifier = Modifier.weight(1f)) { send("STATUS") }
+                            }
+                            if (p.ctlLastReply.isNotBlank()) {
+                                Spacer(Modifier.height(12.dp))
+                                Text(p.ctlLastReply, color = cs.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp)
+                            }
                         }
                     }
 
-                    Section("Shortcuts") {
-                        ActionRow("Wi-Fi calling", "Open the phone's Wi-Fi calling settings.") {
-                            if (!SystemSettings.openWifiCalling(ctx)) hint = "This phone has no Wi-Fi calling screen."
-                        }
-                        Line()
-                        ActionRow("Phone info", "Hidden network screen (*#*#4636#*#*).") {
-                            if (!SystemSettings.openPhoneInfo(ctx)) hint = "This phone blocks the Phone info screen."
-                        }
-                        Line()
-                        ActionRow("Call settings", "See forwarding the way your phone shows it.") {
-                            if (!SystemSettings.openCallSettings(ctx)) hint = "Couldn't open call settings."
-                        }
+                }
+                Page.APPEARANCE -> {
+                    Section {
+                        Segmented(
+                            options = ThemeMode.entries.map { it.label },
+                            selected = p.theme.ordinal,
+                            enabled = true,
+                        ) { prefs.theme = ThemeMode.entries[it] }
                     }
-
-                    Section("Troubleshooting") {
-                        fun state(perm: String) = if (perm in missing) "Missing" else "Allowed"
-                        DiagLine("Receive SMS", state(android.Manifest.permission.RECEIVE_SMS))
-                        DiagLine("Send SMS", state(android.Manifest.permission.SEND_SMS))
-                        DiagLine("Phone", state(android.Manifest.permission.CALL_PHONE))
-                        DiagLine("Notifications", if (notifOk) "Allowed" else "Off")
-                        DiagLine("Battery", if (batteryOk) "Unrestricted" else "Restricted")
-                        DiagLine("Last activity", p.lastEvent.ifBlank { "None yet" })
-                        DiagLine("Last SMS seen", p.lastSmsSeen.ifBlank { "None yet" })
-                        DiagLine("Last command", p.lastRemote.ifBlank { "None yet" })
+                }
+                Page.ADVANCED -> {
+                Section("Carrier code") {
+                    Segmented(
+                        options = CodeStyle.entries.map { it.label },
+                        selected = p.codeStyle.ordinal,
+                        enabled = !locked,
+                    ) { prefs.codeStyle = CodeStyle.entries[it] }
+                    Spacer(Modifier.height(14.dp))
+                    if (p.codeStyle == CodeStyle.CUSTOM) {
+                        CodeField("On", customOn, !locked) { customOn = it; prefs.customOn = it }
                         Spacer(Modifier.height(10.dp))
+                        CodeField("Off", customOff, !locked) { customOff = it; prefs.customOff = it }
+                        Spacer(Modifier.height(8.dp))
+                        Text("Use {n} where the number goes.", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                    } else {
                         Text(
-                            "Call forwarding is stored by your carrier. If you uninstall Relay while it's on, dial ##21# to clear it.",
+                            "on  ${p.codeStyle.on}     off  ${p.codeStyle.off}",
                             color = cs.onSurfaceVariant,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
+                            fontSize = 13.sp,
+                            fontFamily = FontFamily.Monospace,
                         )
                     }
+                }
+
+                Section("Shortcuts") {
+                    ActionRow("Wi-Fi calling", "Open the phone's Wi-Fi calling settings.") {
+                        if (!SystemSettings.openWifiCalling(ctx)) hint = "This phone has no Wi-Fi calling screen."
+                    }
+                    Line()
+                    ActionRow("Phone info", "Hidden network screen (*#*#4636#*#*).") {
+                        if (!SystemSettings.openPhoneInfo(ctx)) hint = "This phone blocks the Phone info screen."
+                    }
+                    Line()
+                    ActionRow("Call settings", "See forwarding the way your phone shows it.") {
+                        if (!SystemSettings.openCallSettings(ctx)) hint = "Couldn't open call settings."
+                    }
+                }
+
+                Section("Troubleshooting") {
+                    fun state(perm: String) = if (perm in missing) "Missing" else "Allowed"
+                    DiagLine("Receive SMS", state(android.Manifest.permission.RECEIVE_SMS))
+                    DiagLine("Send SMS", state(android.Manifest.permission.SEND_SMS))
+                    DiagLine("Phone", state(android.Manifest.permission.CALL_PHONE))
+                    DiagLine("Notifications", if (notifOk) "Allowed" else "Off")
+                    DiagLine("Battery", if (batteryOk) "Unrestricted" else "Restricted")
+                    DiagLine("Last activity", p.lastEvent.ifBlank { "None yet" })
+                    DiagLine("Last SMS seen", p.lastSmsSeen.ifBlank { "None yet" })
+                    DiagLine("Last command", p.lastRemote.ifBlank { "None yet" })
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Call forwarding is stored by your carrier. If you uninstall Relay while it's on, dial ##21# to clear it.",
+                        color = cs.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
                 }
             }
         }
         Spacer(Modifier.height(12.dp))
+    }
+    }
+}
+
+enum class Page(val title: String) {
+    FORWARD_TO("Forward to"),
+    WHAT("What to forward"),
+    WHEN("When"),
+    REMOTE("Remote control"),
+    OTHER("Other phone"),
+    APPEARANCE("Appearance"),
+    ADVANCED("Advanced"),
+}
+
+@Composable
+private fun PageHeader(title: String, onBack: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("‹", color = cs.onSurface, fontSize = 30.sp, modifier = Modifier.offset(y = (-2).dp))
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(title, color = cs.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp)
+    }
+}
+
+@Composable
+private fun ListRow(title: String, value: String, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .padding(vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, color = cs.onSurface, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        Text(value, color = cs.onSurfaceVariant, fontSize = 15.sp, maxLines = 1, modifier = Modifier.padding(start = 12.dp))
+        Text("›", color = cs.onSurfaceVariant, fontSize = 20.sp, modifier = Modifier.padding(start = 10.dp))
+    }
+}
+
+@Composable
+private fun Note(text: String) {
+    Text(
+        text,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = 13.sp,
+        lineHeight = 19.sp,
+        modifier = Modifier.padding(horizontal = 6.dp),
+    )
+}
+
+@Composable
+private fun PowerButton(on: Boolean, live: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val fill by animateColorAsState(if (on) cs.primary else cs.surface, label = "fill")
+    val glyph by animateColorAsState(if (on) cs.onPrimary else cs.onSurfaceVariant, label = "glyph")
+    val ring by animateColorAsState(if (on && live) cs.primary.copy(alpha = 0.18f) else Color.Transparent, label = "ring")
+    Box(
+        Modifier
+            .size(156.dp)
+            .clip(CircleShape)
+            .background(ring)
+            .padding(12.dp)
+            .clip(CircleShape)
+            .background(fill)
+            .border(1.dp, if (on) Color.Transparent else cs.outlineVariant, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(44.dp)) {
+            val w = size.width
+            val stroke = w * 0.09f
+            drawArc(
+                color = glyph,
+                startAngle = -60f,
+                sweepAngle = 300f,
+                useCenter = false,
+                topLeft = Offset(stroke, stroke),
+                size = Size(w - 2 * stroke, w - 2 * stroke),
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+            drawLine(
+                color = glyph,
+                start = Offset(w / 2, stroke * 0.6f),
+                end = Offset(w / 2, w * 0.45f),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
     }
 }
 
@@ -728,12 +871,13 @@ private fun Chip(label: String, filled: Boolean, modifier: Modifier = Modifier, 
     Box(
         modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(if (filled) cs.primary else cs.background)
+            .background(if (filled) cs.primary else Color.Transparent)
+            .border(1.dp, if (filled) Color.Transparent else cs.outlineVariant, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
+            .padding(horizontal = 10.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (filled) cs.onPrimary else cs.onSurfaceVariant, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = if (filled) cs.onPrimary else cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -750,14 +894,16 @@ private fun Card(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun Section(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column {
-        Text(
-            title,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
-        )
+        if (title != null) {
+            Text(
+                title,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
+            )
+        }
         Column(
             Modifier
                 .fillMaxWidth()
