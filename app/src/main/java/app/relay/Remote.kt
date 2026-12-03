@@ -53,14 +53,19 @@ object Remote {
             p.remoteLog("Command received, but remote control is off")
             return false
         }
-        val entry = p.saved.firstOrNull { e ->
+        // Trusted: every number in Forward to, plus the phone set up under "Other phone"
+        // (if this phone controls it, it may control this phone back).
+        val trusted = p.saved + listOfNotNull(
+            Saved(p.ctlName, Forwarding.clean(p.ctlNumber)).takeIf { p.ctlNumber.isNotBlank() }
+        )
+        val entry = trusted.firstOrNull { e ->
             senders.any { s ->
                 Forwarding.sameNumber(e.number, s) ||
                     (e.name.isNotBlank() && e.name.trim().equals(s.trim(), ignoreCase = true))
             }
         }
         if (entry == null) {
-            p.remoteLog("Ignored: \"$who\" isn't in Forward to")
+            p.remoteLog("Ignored: $who isn't a trusted number (add it to Forward to or Other phone)")
             return true
         }
         val now = System.currentTimeMillis()

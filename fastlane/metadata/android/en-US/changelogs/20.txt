@@ -1,0 +1,2 @@
+• The phone set up under Other phone can also control this phone
+• Clearer message when a command comes from an untrusted number

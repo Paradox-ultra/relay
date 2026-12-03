@@ -526,7 +526,7 @@ fun RelayScreen() {
                         }
                     }
 
-                    Note("Text RELAY ON, RELAY OFF or RELAY STATUS with your PIN from a number in Forward to. Other senders and wrong PINs are ignored, and three wrong PINs lock it for an hour.")
+                    Note("Text RELAY ON, RELAY OFF or RELAY STATUS with your PIN from a number in Forward to, or from the phone set up under Other phone. Other senders and wrong PINs are ignored, and three wrong PINs lock it for an hour.")
                 }
                 Page.OTHER -> {
                     Section {
