@@ -1,0 +1,1 @@
+• Status says "No number" instead of "Standing by" when Forward to is empty
