@@ -39,6 +39,7 @@ data class Snap(
     val ctlName: String,
     val ctlHasPin: Boolean,
     val ctlLastReply: String,
+    val callState: String,
 ) {
     /** Name of the selected destination if it's saved with one, otherwise the number. */
     val label: String
@@ -167,6 +168,11 @@ class Prefs(context: Context) {
             sp.edit().putString("saved", text).apply()
         }
 
+    /** Carrier's answer to the last "on" code: "", "pending", "ok" or "failed". */
+    var callState: String
+        get() = sp.getString("callState", "") ?: ""
+        set(v) { sp.edit().putString("callState", v).apply() }
+
     var appliedCalls: Boolean
         get() = sp.getBoolean("appliedCalls", false)
         set(v) { sp.edit().putBoolean("appliedCalls", v).apply() }
@@ -199,6 +205,6 @@ class Prefs(context: Context) {
         enabled, number, chargingOnly, forwardCalls, forwardSms,
         simId, codeStyle, customOn, customOff, lastEvent, saved, theme,
         remoteEnabled, pinHash.isNotBlank(), lastSmsSeen, lastRemote, remoteLockedUntil,
-        ctlNumber, ctlName, ctlPin.isNotBlank(), ctlLastReply,
+        ctlNumber, ctlName, ctlPin.isNotBlank(), ctlLastReply, callState,
     )
 }

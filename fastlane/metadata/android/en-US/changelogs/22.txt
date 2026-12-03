@@ -1,0 +1,3 @@
+• Waits for the carrier to confirm call forwarding instead of assuming it worked
+• If the carrier refuses: Try again, or set it through the phone dialer
+• Advanced: ask the carrier for the current forwarding status

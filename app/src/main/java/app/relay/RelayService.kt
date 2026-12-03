@@ -59,7 +59,8 @@ class RelayService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        Forwarding.reconcile(this)
+        // A refresh only updates the notification text; it must not re-send codes.
+        if (intent?.action != ACTION_REFRESH) Forwarding.reconcile(this)
         refresh()
         return START_STICKY
     }
@@ -106,6 +107,18 @@ class RelayService : Service() {
         fun start(ctx: Context) {
             ContextCompat.startForegroundService(ctx, Intent(ctx, RelayService::class.java))
         }
+
+        /** Updates the notification text if the service is already running. */
+        fun refreshIfRunning(ctx: Context) {
+            if (!Prefs(ctx).enabled) return
+            runCatching {
+                ContextCompat.startForegroundService(
+                    ctx, Intent(ctx, RelayService::class.java).setAction(ACTION_REFRESH),
+                )
+            }
+        }
+
+        private const val ACTION_REFRESH = "app.relay.action.REFRESH"
 
         fun stop(ctx: Context) {
             ctx.stopService(Intent(ctx, RelayService::class.java))

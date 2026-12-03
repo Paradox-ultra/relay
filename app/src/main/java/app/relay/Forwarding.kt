@@ -50,8 +50,14 @@ object Forwarding {
             "messages".takeIf { s.forwardSms },
         ).joinToString(" & ").replaceFirstChar { it.uppercase() }.ifEmpty { "Nothing selected" }
         return when {
+            !s.enabled && s.callState == "offfailed" ->
+                Status("Off", "Your carrier may still be forwarding calls.", false)
             !s.enabled -> Status("Off", "Everything rings here.", false)
             clean(s.number).length < 6 -> Status("No number", "Choose who to forward to.", false)
+            isLive(s, charging) && s.forwardCalls && s.callState == "failed" ->
+                Status("Not confirmed", "Your carrier didn't accept call forwarding.", false)
+            isLive(s, charging) && s.forwardCalls && s.callState == "pending" ->
+                Status("Setting up", "Waiting for your carrier to confirm…", false)
             isLive(s, charging) -> Status("Forwarding", "$what → ${s.label}", true)
             else -> Status("Standing by", "Starts when this phone is charging.", false)
         }
@@ -74,6 +80,46 @@ object Forwarding {
         RelayService.stop(ctx)
     }
 
+    /** Re-sends the forwarding code even if Relay thinks it's already applied. */
+    fun retry(ctx: Context) {
+        Prefs(ctx).appliedCalls = false
+        reconcile(ctx)
+    }
+
+    /** User set forwarding themselves (dialer fallback): record it as applied and confirmed. */
+    fun markConfirmed(ctx: Context, on: Boolean) {
+        val p = Prefs(ctx)
+        if (on) {
+            p.appliedCalls = true
+            p.appliedNumber = clean(p.number)
+            p.appliedOn = onCode(ctx)
+            p.appliedSim = p.simId
+            p.appliedOff = p.offTemplate
+            p.callState = "ok"
+            p.log("Calls forwarding to ${clean(p.number)} (set in dialer)")
+        } else {
+            p.appliedCalls = false
+            p.appliedNumber = ""
+            p.callState = ""
+            p.log("Call forwarding cleared (in dialer)")
+        }
+        RelayService.refreshIfRunning(ctx)
+    }
+
+    /** The code that would turn forwarding on, for the dialer fallback. */
+    fun onCode(ctx: Context): String {
+        val p = Prefs(ctx)
+        return p.onTemplate.replace("{n}", clean(p.number))
+    }
+
+    /** Asks the carrier for the current forwarding state (*#21#). Result lands in the activity log. */
+    fun askCarrier(ctx: Context) {
+        val p = Prefs(ctx)
+        dial(ctx, "*#21#", p.simId) { ok, msg ->
+            p.log(if (ok) "Carrier says: ${msg.ifBlank { "no details" }.take(90)}" else "Carrier didn't answer the status check")
+        }
+    }
+
     /** Brings carrier call forwarding in line with what the settings say it should be. */
     @Synchronized
     fun reconcile(ctx: Context) {
@@ -89,23 +135,41 @@ object Forwarding {
         if (p.appliedCalls && p.appliedSim != s.simId) clear(ctx, p)
         val code = p.onTemplate.replace("{n}", number)
         if (!p.appliedCalls || p.appliedNumber != number || p.appliedOn != code) {
-            if (dial(ctx, code, s.simId)) {
+            val service = code.startsWith("*") || code.startsWith("#")
+            if (service) p.callState = "pending"
+            val sent = dial(ctx, code, s.simId) { ok, _ ->
+                p.callState = if (ok) "ok" else "failed"
+                // Not accepted: forget it so Try again / the next change re-sends.
+                if (!ok) p.appliedCalls = false
+                RelayService.refreshIfRunning(ctx)
+            }
+            if (sent) {
                 p.appliedCalls = true
                 p.appliedNumber = number
                 p.appliedOn = code
                 p.appliedSim = s.simId
                 p.appliedOff = p.offTemplate
+                if (!service) p.callState = "ok"
                 p.log("Calls forwarding to $number")
+            } else {
+                p.callState = "failed"
             }
         }
     }
 
     private fun clear(ctx: Context, p: Prefs) {
         val off = p.appliedOff.ifBlank { p.offTemplate }
-        if (dial(ctx, off, p.appliedSim)) {
+        val sent = dial(ctx, off, p.appliedSim) { ok, _ ->
+            if (!ok) p.callState = "offfailed"
+            RelayService.refreshIfRunning(ctx)
+        }
+        if (sent) {
             p.appliedCalls = false
             p.appliedNumber = ""
+            p.callState = ""
             p.log("Call forwarding cleared")
+        } else {
+            p.callState = "offfailed"
         }
     }
 
@@ -116,7 +180,12 @@ object Forwarding {
      * Placing them as a call from a third-party app only opens the dialer.
      */
     @SuppressLint("MissingPermission")
-    private fun dial(ctx: Context, code: String, simId: String): Boolean {
+    private fun dial(
+        ctx: Context,
+        code: String,
+        simId: String,
+        onResult: ((ok: Boolean, message: String) -> Unit)? = null,
+    ): Boolean {
         val p = Prefs(ctx)
         if (code.isBlank()) { p.log("No carrier code set"); return false }
         if (ctx.checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
@@ -133,10 +202,13 @@ object Forwarding {
                 }
                 tm.sendUssdRequest(code, object : TelephonyManager.UssdResponseCallback() {
                     override fun onReceiveUssdResponse(t: TelephonyManager, request: String, response: CharSequence) {
-                        if (response.isNotBlank()) p.log("Carrier: ${response.toString().take(60)}")
+                        val msg = response.toString().trim()
+                        if (msg.isNotBlank()) p.log("Carrier: ${msg.take(80)}")
+                        onResult?.invoke(true, msg)
                     }
                     override fun onReceiveUssdResponseFailed(t: TelephonyManager, request: String, failureCode: Int) {
-                        p.log("Carrier didn't confirm the code ($failureCode)")
+                        p.log("Carrier didn't accept the code ($failureCode)")
+                        onResult?.invoke(false, "")
                     }
                 }, Handler(Looper.getMainLooper()))
             } else {
@@ -239,6 +311,12 @@ object SystemSettings {
             Intent().setClassName("com.android.settings", "com.android.settings.Settings\$TestingSettingsActivity"),
             Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", "*#*#4636#*#*", null)),
         ),
+    )
+
+    /** Opens the phone's own dialer with a code typed in; the user presses call. */
+    fun dialCode(ctx: Context, code: String): Boolean = openFirst(
+        ctx,
+        listOf(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", code, null))),
     )
 
     fun openCallSettings(ctx: Context): Boolean = openFirst(
