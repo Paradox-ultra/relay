@@ -271,7 +271,7 @@ fun RelayScreen() {
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .background(cs.primaryContainer)
-                    .clickable(enabled = missing.isNotEmpty()) { SystemSettings.openAppInfo(ctx) }
+                    .clickable { if (it.startsWith("Phone and SMS")) SystemSettings.openAppInfo(ctx); hint = null }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             )
         }
