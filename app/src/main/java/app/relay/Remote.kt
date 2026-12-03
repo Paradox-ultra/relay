@@ -10,8 +10,6 @@ import java.security.SecureRandom
  * Unknown senders and wrong PINs are ignored silently; 3 wrong PINs lock it for an hour.
  */
 object Remote {
-    private val COMMAND = Regex("""^\s*relay\s+(on|off|status)\s+(\d{4,8})\s*$""", RegexOption.IGNORE_CASE)
-    private val LOOKS_LIKE_COMMAND = Regex("""^\s*relay\s+(on|off|status)\b""", RegexOption.IGNORE_CASE)
     private const val MAX_FAILS = 3
     private const val LOCK_MS = 60 * 60 * 1000L
 
@@ -23,47 +21,73 @@ object Remote {
         p.remoteLockedUntil = 0
     }
 
+    /**
+     * Parses forgivingly: case, punctuation and extra words are ignored, e.g.
+     * "relay on 1234", "Relay ON 1234.", "RELAY: off, 1234" all work.
+     */
+    private fun parse(body: String): Pair<String, String?>? {
+        val words = body.uppercase().split(Regex("[^A-Z0-9]+")).filter { it.isNotEmpty() }
+        val i = words.indexOf("RELAY")
+        if (i < 0 || i > 1) return null // must start the message (allow one leading word)
+        val cmd = words.drop(i + 1).firstOrNull { it == "ON" || it == "OFF" || it == "STATUS" } ?: return null
+        val pin = words.drop(i + 1).firstOrNull { w -> w.length in 4..8 && w.all { it.isDigit() } }
+        return cmd to pin
+    }
+
     /** Returns true if the message was a remote command (handled or rejected) and must not be forwarded. */
     fun handle(ctx: Context, from: String, body: String, sms: SmsManager): Boolean {
         val p = Prefs(ctx)
-        if (!p.remoteEnabled || p.pinHash.isBlank()) return false
-        if (!LOOKS_LIKE_COMMAND.containsMatchIn(body)) return false
-
+        val parsed = parse(body) ?: return false
+        if (!p.remoteEnabled || p.pinHash.isBlank()) {
+            p.remoteLog("Command received, but remote control is off")
+            return false
+        }
         if (p.saved.none { Forwarding.sameNumber(it.number, from) }) {
-            p.log("Ignored a remote command from an unknown number")
+            p.remoteLog("Ignored: $from isn't in Forward to")
             return true
         }
         val now = System.currentTimeMillis()
         if (now < p.remoteLockedUntil) {
-            p.log("Remote command ignored: locked after wrong PINs")
+            p.remoteLog("Ignored: locked after wrong PINs")
             return true
         }
-        val match = COMMAND.matchEntire(body.trim())
-        if (match == null || !MessageDigest.isEqual(
-                hash(p.pinSalt, match.groupValues[2]).toByteArray(), p.pinHash.toByteArray()
-            )
-        ) {
+        val (cmd, pin) = parsed
+        val ok = pin != null && MessageDigest.isEqual(
+            hash(p.pinSalt, pin).toByteArray(), p.pinHash.toByteArray()
+        )
+        if (!ok) {
             p.remoteFails = p.remoteFails + 1
             if (p.remoteFails >= MAX_FAILS) {
                 p.remoteLockedUntil = now + LOCK_MS
                 p.remoteFails = 0
-                p.log("Remote control locked for 1 hour (wrong PINs)")
+                p.remoteLog("Locked for 1 hour after 3 wrong PINs")
             } else {
-                p.log("Wrong PIN in a remote command")
+                p.remoteLog(if (pin == null) "No PIN in the command" else "Wrong PIN")
             }
             return true
         }
         p.remoteFails = 0
 
-        when (match.groupValues[1].lowercase()) {
-            "on" -> Forwarding.turnOn(ctx, "by SMS")
-            "off" -> Forwarding.turnOff(ctx, "by SMS")
+        when (cmd) {
+            "ON" -> Forwarding.turnOn(ctx, "by SMS")
+            "OFF" -> Forwarding.turnOff(ctx, "by SMS")
         }
+        p.remoteLog("${cmd.lowercase().replaceFirstChar { it.uppercase() }} command from $from done")
         val s = Forwarding.status(p.snapshot(), Forwarding.isCharging(ctx))
-        val reply = if (s.title == "Off") "Relay: off. Calls and messages stay on the main phone."
+        val reply = if (!p.enabled) "Relay: off. Calls and messages stay on the main phone."
         else "Relay: ${s.title.lowercase()}. ${s.detail}"
-        runCatching { sms.sendTextMessage(from, null, reply, null, null) }
+        try {
+            sms.sendTextMessage(from, null, reply, null, null)
+        } catch (e: Exception) {
+            p.remoteLog("Done, but the reply SMS failed")
+        }
         return true
+    }
+
+    fun unlock(p: Prefs) {
+        p.remoteLockedUntil = 0
+        p.remoteFails = 0
+        p.remoteLog("Unlocked")
     }
 
     private fun hash(salt: String, pin: String): String =

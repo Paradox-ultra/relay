@@ -10,14 +10,24 @@ import android.os.Looper
 import android.provider.Telephony
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 /** Resends each incoming SMS to the destination number while forwarding is live. */
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
-        if (ctx.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) return
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         if (messages.isEmpty()) return
+        val prefs = Prefs(ctx)
+        val now = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        prefs.lastSmsSeen = "From ${messages[0].originatingAddress ?: "unknown"} · $now"
+        if (ctx.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            prefs.log("SMS permission missing: can't reply or forward")
+            return
+        }
+        // Keep the process alive while codes and replies go out.
+        val pending = goAsync()
 
         val subId = intent.getIntExtra(
             SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX,
@@ -25,8 +35,8 @@ class SmsReceiver : BroadcastReceiver() {
         )
         val base = ctx.getSystemService(SmsManager::class.java)
         val sms = if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) base.createForSubscriptionId(subId) else base
-        val prefs = Prefs(ctx)
 
+        try {
         messages.groupBy { it.originatingAddress ?: "Unknown" }.forEach { (from, parts) ->
             val body = parts.joinToString("") { it.messageBody ?: "" }
             if (Remote.handle(ctx, from, body, sms)) return@forEach // commands are never forwarded
@@ -40,6 +50,11 @@ class SmsReceiver : BroadcastReceiver() {
             } catch (e: Exception) {
                 prefs.log("Couldn't relay a message")
             }
+        }
+        } catch (e: Exception) {
+            prefs.log("Error handling an SMS")
+        } finally {
+            Handler(Looper.getMainLooper()).postDelayed({ pending.finish() }, 5000)
         }
     }
 }

@@ -32,6 +32,9 @@ data class Snap(
     val theme: ThemeMode,
     val remoteEnabled: Boolean,
     val hasPin: Boolean,
+    val lastSmsSeen: String,
+    val lastRemote: String,
+    val remoteLockedUntil: Long,
 ) {
     /** Name of the selected destination if it's saved with one, otherwise the number. */
     val label: String
@@ -97,6 +100,20 @@ class Prefs(context: Context) {
         get() = sp.getString("pinSalt", "") ?: ""
         set(v) { sp.edit().putString("pinSalt", v).apply() }
 
+    /** Diagnostics: last SMS Relay saw, and last remote-control event. */
+    var lastSmsSeen: String
+        get() = sp.getString("lastSmsSeen", "") ?: ""
+        set(v) { sp.edit().putString("lastSmsSeen", v).apply() }
+
+    var lastRemote: String
+        get() = sp.getString("lastRemote", "") ?: ""
+        set(v) { sp.edit().putString("lastRemote", v).apply() }
+
+    fun remoteLog(message: String) {
+        lastRemote = "$message · ${LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))}"
+        log("Remote: $message")
+    }
+
     var remoteFails: Int
         get() = sp.getInt("remoteFails", 0)
         set(v) { sp.edit().putInt("remoteFails", v).apply() }
@@ -151,6 +168,6 @@ class Prefs(context: Context) {
     fun snapshot() = Snap(
         enabled, number, chargingOnly, forwardCalls, forwardSms,
         simId, codeStyle, customOn, customOff, lastEvent, saved, theme,
-        remoteEnabled, pinHash.isNotBlank(),
+        remoteEnabled, pinHash.isNotBlank(), lastSmsSeen, lastRemote, remoteLockedUntil,
     )
 }

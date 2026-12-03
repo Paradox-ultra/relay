@@ -463,6 +463,24 @@ fun RelayScreen() {
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                 )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Send it as a plain SMS. Chat/RCS messages never reach Relay.",
+                    color = cs.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                )
+                Spacer(Modifier.height(12.dp))
+                Line()
+                Spacer(Modifier.height(8.dp))
+                DiagLine("Last SMS Relay saw", p.lastSmsSeen.ifBlank { "None yet" })
+                DiagLine("Last command", p.lastRemote.ifBlank { "None yet" })
+                if (p.remoteLockedUntil > java.lang.System.currentTimeMillis()) {
+                    Spacer(Modifier.height(8.dp))
+                    Chip("Unlock remote control", filled = true, modifier = Modifier.fillMaxWidth()) {
+                        Remote.unlock(prefs)
+                    }
+                }
             }
         }
 
@@ -512,6 +530,15 @@ fun RelayScreen() {
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
         )
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun DiagLine(label: String, value: String) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(label, color = cs.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.width(130.dp))
+        Text(value, color = cs.onSurface, fontSize = 12.sp, modifier = Modifier.weight(1f))
     }
 }
 

@@ -1,0 +1,3 @@
+• Remote control: more forgiving command parsing (case, punctuation, extra words)
+• Remote control shows the last SMS Relay saw and the last command result
+• Unlock button after wrong-PIN lockout
