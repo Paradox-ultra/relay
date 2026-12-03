@@ -337,6 +337,41 @@ fun RelayScreen() {
             }
 
 
+            // Carrier said no (or never answered): offer a retry and the phone's own dialer.
+            val onFailed = p.enabled && p.forwardCalls && p.callState == "failed"
+            val offFailed = !p.enabled && p.callState == "offfailed"
+            if (onFailed || offFailed) {
+                Section {
+                    Text(
+                        if (onFailed) "Your carrier didn't accept call forwarding" else "Your carrier didn't confirm forwarding is off",
+                        color = cs.onSurface,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Some carriers only take the code from the phone's own dialer. Tap Use dialer, press call, then come back and tap Done.",
+                        color = cs.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    val code = if (onFailed) Forwarding.onCode(ctx) else prefs.offTemplate
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Chip("Try again", filled = false, modifier = Modifier.weight(1f)) {
+                            if (onFailed) Forwarding.retry(ctx) else Forwarding.turnOff(ctx)
+                        }
+                        Chip("Use dialer", filled = true, modifier = Modifier.weight(1f)) {
+                            if (!SystemSettings.dialCode(ctx, code)) hint = "Couldn't open the dialer. Dial $code yourself."
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Chip("Done, it's set", filled = false, modifier = Modifier.fillMaxWidth()) {
+                        Forwarding.markConfirmed(ctx, on = onFailed)
+                    }
+                }
+            }
+
             val selected = p.saved.firstOrNull { Forwarding.sameNumber(it.number, p.number) }
             Section {
                 ListRow("Forward to", selected?.title ?: Forwarding.clean(p.number).ifBlank { "Not set" }) { page = Page.FORWARD_TO }
@@ -656,6 +691,10 @@ fun RelayScreen() {
                     Line()
                     ActionRow("Phone info", "Hidden network screen (*#*#4636#*#*).") {
                         if (!SystemSettings.openPhoneInfo(ctx)) hint = "This phone blocks the Phone info screen."
+                    }
+                    Line()
+                    ActionRow("Ask carrier for status", "Checks forwarding with *#21#. Answer shows in Troubleshooting.") {
+                        Forwarding.askCarrier(ctx)
                     }
                     Line()
                     ActionRow("Call settings", "See forwarding the way your phone shows it.") {
