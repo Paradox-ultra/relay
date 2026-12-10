@@ -24,6 +24,22 @@ object Forwarding {
 
     fun clean(n: String) = n.filter { it.isDigit() || it == '+' }
 
+    /**
+     * Number as carriers expect it inside a forwarding code. Indian numbers go as 10 digits:
+     * "+91 87624 44891", "918762444891" and "08762444891" all become "8762444891"
+     * (Jio rejects **21*918762444891# as an invalid number).
+     */
+    fun codeNumber(n: String): String {
+        val c = clean(n)
+        val d = c.filter(Char::isDigit)
+        return when {
+            c.startsWith("+91") && d.length == 12 -> d.takeLast(10)
+            d.length == 12 && d.startsWith("91") -> d.takeLast(10)
+            d.length == 11 && d.startsWith("0") -> d.takeLast(10)
+            else -> c
+        }
+    }
+
     fun sameNumber(a: String, b: String): Boolean {
         val x = a.filter(Char::isDigit).takeLast(10)
         val y = b.filter(Char::isDigit).takeLast(10)
@@ -131,7 +147,7 @@ object Forwarding {
     /** The code that would turn forwarding on, for the dialer fallback. */
     fun onCode(ctx: Context): String {
         val p = Prefs(ctx)
-        return p.onTemplate.replace("{n}", clean(p.number))
+        return p.onTemplate.replace("{n}", codeNumber(p.number))
     }
 
     /** Asks the carrier for the current forwarding state (*#21#). Result lands in the activity log. */
@@ -155,7 +171,7 @@ object Forwarding {
             return
         }
         if (p.appliedCalls && p.appliedSim != s.simId) clear(ctx, p)
-        val code = p.onTemplate.replace("{n}", number)
+        val code = p.onTemplate.replace("{n}", codeNumber(number))
         if (!p.appliedCalls || p.appliedNumber != number || p.appliedOn != code) {
             val service = code.startsWith("*") || code.startsWith("#")
             if (service) p.callState = "pending"

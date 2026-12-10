@@ -1,0 +1,1 @@
+• Fix: numbers saved as +91… are sent to the carrier as 10 digits (Jio rejected 91XXXXXXXXXX)
