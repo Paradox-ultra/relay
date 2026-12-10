@@ -84,6 +84,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -180,6 +181,8 @@ fun RelayScreen() {
     var customOn by remember { mutableStateOf(prefs.customOn) }
     var customOff by remember { mutableStateOf(prefs.customOff) }
     var pendingOn by remember { mutableStateOf(false) }
+    // "on" = choose a SIM, then turn on; "switch" = just change SIM. null = closed.
+    var simDialog by remember { mutableStateOf<String?>(null) }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         missing = Perms.missing(ctx)
@@ -188,7 +191,7 @@ fun RelayScreen() {
             hint = "Phone and SMS access are needed. Tap here to open App info, then Permissions."
         } else if (pendingOn) {
             hint = null
-            Forwarding.turnOn(ctx)
+            if (sims.size > 1) simDialog = "on" else Forwarding.turnOn(ctx)
         }
         pendingOn = false
     }
@@ -236,13 +239,27 @@ fun RelayScreen() {
             return
         }
         hint = null
-        Forwarding.turnOn(ctx)
+        if (sims.size > 1) simDialog = "on" else Forwarding.turnOn(ctx)
     }
 
     fun changed() { if (prefs.enabled) RelayService.start(ctx) }
 
     val status = Forwarding.status(p, charging)
     val locked = p.enabled
+
+    simDialog?.let { mode ->
+        SimChooser(
+            sims = sims,
+            current = p.simId,
+            confirmLabel = if (mode == "on") "Turn on" else "Use this SIM",
+            onDismiss = { simDialog = null },
+        ) { id ->
+            simDialog = null
+            prefs.simId = id
+            // Switching while on: reconcile clears the old SIM and sets the new one.
+            if (mode == "on") Forwarding.turnOn(ctx) else changed()
+        }
+    }
 
     BackHandler(enabled = page != null) { page = null }
 
@@ -267,6 +284,16 @@ fun RelayScreen() {
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         if (pg == null) {
+            if (sims.size > 1) {
+                val current = sims.firstOrNull { it.id == p.simId } ?: sims.first()
+                val slot = sims.indexOf(current) + 1
+                Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
+                    SimIsland(
+                        label = if (current.label.contains("SIM", ignoreCase = true)) current.label else "SIM $slot · ${current.label}",
+                        live = status.live,
+                    ) { simDialog = "switch" }
+                }
+            }
             Text(
                 "Relay",
                 color = cs.onBackground,
@@ -477,15 +504,6 @@ fun RelayScreen() {
                         }
                     }
 
-                    if (sims.size > 1) {
-                        Section("Forward from") {
-                            Segmented(
-                                options = sims.map { it.label },
-                                selected = sims.indexOfFirst { it.id == p.simId },
-                                enabled = !locked,
-                            ) { prefs.simId = sims[it].id }
-                        }
-                    }
 
                 }
                 Page.WHAT -> {
@@ -784,6 +802,82 @@ private fun Note(text: String) {
         lineHeight = 19.sp,
         modifier = Modifier.padding(horizontal = 6.dp),
     )
+}
+
+@Composable
+private fun SimIsland(label: String, live: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val dot by animateColorAsState(if (live) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.5f), label = "simdot")
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(cs.surface)
+            .border(1.dp, cs.outlineVariant, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+        Spacer(Modifier.width(9.dp))
+        Text(label, color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Spacer(Modifier.width(7.dp))
+        Text("⌄", color = cs.onSurfaceVariant, fontSize = 14.sp, modifier = Modifier.offset(y = (-3).dp))
+    }
+}
+
+@Composable
+private fun SimChooser(
+    sims: List<Sim>,
+    current: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    var pick by remember { mutableStateOf(sims.firstOrNull { it.id == current }?.id ?: sims.firstOrNull()?.id ?: "") }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(cs.surface)
+                .padding(horizontal = 22.dp, vertical = 22.dp),
+        ) {
+            Text("Forward from which SIM?", color = cs.onSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text("Calls to this SIM's number go to your other phone.", color = cs.onSurfaceVariant, fontSize = 13.sp)
+            Spacer(Modifier.height(10.dp))
+            sims.forEachIndexed { i, sim ->
+                val sel = sim.id == pick
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { pick = sim.id }
+                        .padding(vertical = 12.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val ring by animateColorAsState(if (sel) cs.primary else cs.outlineVariant, label = "simring")
+                    Box(
+                        Modifier.size(22.dp).clip(CircleShape).border(2.dp, ring, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (sel) Box(Modifier.size(10.dp).clip(CircleShape).background(cs.primary))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text("SIM ${i + 1}", color = cs.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text(sim.label, color = cs.onSurfaceVariant, fontSize = 13.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Chip("Cancel", filled = false, modifier = Modifier.weight(1f)) { onDismiss() }
+                Chip(confirmLabel, filled = true, modifier = Modifier.weight(1f)) { if (pick.isNotBlank()) onPick(pick) }
+            }
+        }
+    }
 }
 
 @Composable

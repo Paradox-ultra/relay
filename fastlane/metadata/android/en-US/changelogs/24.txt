@@ -1,0 +1,2 @@
+• Dual SIM: a SIM pill at the top shows which SIM is forwarded; tap to switch
+• With two SIMs, Relay asks which SIM when you turn it on
