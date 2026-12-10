@@ -47,17 +47,45 @@ data class Snap(
             ?: Forwarding.clean(number)
 }
 
-class Prefs(context: Context) {
+/**
+ * Settings. Forwarding state is kept per SIM: [sim] picks the SIM (default: the one
+ * currently shown in the app, [simId]). Keys for a SIM are stored as "key@simId".
+ */
+class Prefs(context: Context, private val sim: String? = null) {
     val sp: SharedPreferences =
         context.applicationContext.getSharedPreferences("relay", Context.MODE_PRIVATE)
 
+    init { migratePerSim() }
+
+    /** SIM this instance reads and writes per-SIM values for. */
+    val scope: String get() = sim ?: (sp.getString("simId", "") ?: "")
+
+    private fun k(key: String): String = if (scope.isBlank()) key else "$key@$scope"
+
+    /** One time: move the old single-SIM state onto the SIM that was in use. */
+    private fun migratePerSim() {
+        if (sp.getBoolean("perSimMigrated", false)) return
+        val current = sp.getString("simId", "") ?: ""
+        if (current.isBlank()) return // no SIM known yet; try again later
+        val applied = (sp.getString("appliedSim", "") ?: "").ifBlank { current }
+        val e = sp.edit()
+        e.putBoolean("enabled@$current", sp.getBoolean("enabled", false))
+        e.putString("number@$current", sp.getString("number", "") ?: "")
+        for (key in listOf("appliedNumber", "appliedOn", "appliedOff", "callState")) {
+            e.putString("$key@$applied", sp.getString(key, "") ?: "")
+        }
+        e.putBoolean("appliedCalls@$applied", sp.getBoolean("appliedCalls", false))
+        e.putBoolean("perSimMigrated", true)
+        e.apply()
+    }
+
     var enabled: Boolean
-        get() = sp.getBoolean("enabled", false)
-        set(v) { sp.edit().putBoolean("enabled", v).apply() }
+        get() = sp.getBoolean(k("enabled"), false)
+        set(v) { sp.edit().putBoolean(k("enabled"), v).apply() }
 
     var number: String
-        get() = sp.getString("number", "") ?: ""
-        set(v) { sp.edit().putString("number", v).apply() }
+        get() = sp.getString(k("number"), "") ?: ""
+        set(v) { sp.edit().putString(k("number"), v).apply() }
 
     var chargingOnly: Boolean
         get() = sp.getBoolean("chargingOnly", false)
@@ -170,28 +198,28 @@ class Prefs(context: Context) {
 
     /** Carrier's answer to the last "on" code: "", "pending", "ok" or "failed". */
     var callState: String
-        get() = sp.getString("callState", "") ?: ""
-        set(v) { sp.edit().putString("callState", v).apply() }
+        get() = sp.getString(k("callState"), "") ?: ""
+        set(v) { sp.edit().putString(k("callState"), v).apply() }
 
     var appliedCalls: Boolean
-        get() = sp.getBoolean("appliedCalls", false)
-        set(v) { sp.edit().putBoolean("appliedCalls", v).apply() }
+        get() = sp.getBoolean(k("appliedCalls"), false)
+        set(v) { sp.edit().putBoolean(k("appliedCalls"), v).apply() }
 
     var appliedNumber: String
-        get() = sp.getString("appliedNumber", "") ?: ""
-        set(v) { sp.edit().putString("appliedNumber", v).apply() }
+        get() = sp.getString(k("appliedNumber"), "") ?: ""
+        set(v) { sp.edit().putString(k("appliedNumber"), v).apply() }
 
     var appliedSim: String
-        get() = sp.getString("appliedSim", "") ?: ""
-        set(v) { sp.edit().putString("appliedSim", v).apply() }
+        get() = sp.getString(k("appliedSim"), "") ?: ""
+        set(v) { sp.edit().putString(k("appliedSim"), v).apply() }
 
     var appliedOn: String
-        get() = sp.getString("appliedOn", "") ?: ""
-        set(v) { sp.edit().putString("appliedOn", v).apply() }
+        get() = sp.getString(k("appliedOn"), "") ?: ""
+        set(v) { sp.edit().putString(k("appliedOn"), v).apply() }
 
     var appliedOff: String
-        get() = sp.getString("appliedOff", "") ?: ""
-        set(v) { sp.edit().putString("appliedOff", v).apply() }
+        get() = sp.getString(k("appliedOff"), "") ?: ""
+        set(v) { sp.edit().putString(k("appliedOff"), v).apply() }
 
     var lastEvent: String
         get() = sp.getString("lastEvent", "") ?: ""

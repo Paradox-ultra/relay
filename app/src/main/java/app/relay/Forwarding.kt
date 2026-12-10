@@ -55,8 +55,8 @@ object Forwarding {
     fun isLive(s: Snap, charging: Boolean) =
         s.enabled && clean(s.number).length >= 6 && (!s.chargingOnly || charging)
 
-    fun smsLive(ctx: Context): Boolean {
-        val s = Prefs(ctx).snapshot()
+    fun smsLive(ctx: Context, sim: String = currentSim(ctx)): Boolean {
+        val s = Prefs(ctx, sim).snapshot()
         return s.forwardSms && isLive(s, isCharging(ctx))
     }
 
@@ -79,35 +79,57 @@ object Forwarding {
         }
     }
 
-    fun turnOn(ctx: Context, source: String = "") {
-        val p = Prefs(ctx)
+    /** The SIM shown in the app (per-SIM actions default to it). */
+    fun currentSim(ctx: Context): String = Prefs(ctx).simId
+
+    /** SIMs whose forwarding state Relay looks after: every active SIM, or the stored one if none are visible. */
+    fun allSims(ctx: Context): List<String> =
+        Sims.list(ctx).map { it.id }.ifEmpty { listOf(currentSim(ctx)) }
+
+    fun anyEnabled(ctx: Context): Boolean = allSims(ctx).any { Prefs(ctx, it).enabled }
+
+    fun turnOn(ctx: Context, source: String = "", sim: String = currentSim(ctx)) {
+        val p = Prefs(ctx, sim)
         p.enabled = true
-        p.log(if (source.isEmpty()) "Turned on" else "Turned on $source")
+        p.log((if (source.isEmpty()) "Turned on" else "Turned on $source") + simTag(ctx, sim))
         // Apply right away; the service may not be allowed to start from the background.
-        reconcile(ctx)
+        reconcileSim(ctx, sim)
         runCatching { RelayService.start(ctx) }
     }
 
-    fun turnOff(ctx: Context, source: String = "") {
-        val p = Prefs(ctx)
+    fun turnOff(ctx: Context, source: String = "", sim: String = currentSim(ctx)) {
+        val p = Prefs(ctx, sim)
         p.enabled = false
-        reconcile(ctx)
-        if (!p.appliedCalls) p.log(if (source.isEmpty()) "Turned off" else "Turned off $source")
+        reconcileSim(ctx, sim)
+        if (!p.appliedCalls) p.log((if (source.isEmpty()) "Turned off" else "Turned off $source") + simTag(ctx, sim))
+        if (anyEnabled(ctx)) RelayService.refreshIfRunning(ctx) else RelayService.stop(ctx)
+    }
+
+    /** Turns forwarding off on every SIM (notification tap). */
+    fun turnOffAll(ctx: Context, source: String = "") {
+        allSims(ctx).filter { Prefs(ctx, it).enabled || Prefs(ctx, it).appliedCalls }
+            .forEach { turnOff(ctx, source, it) }
         RelayService.stop(ctx)
+    }
+
+    private fun simTag(ctx: Context, sim: String): String {
+        val sims = Sims.list(ctx)
+        if (sims.size < 2) return ""
+        return sims.firstOrNull { it.id == sim }?.let { " (${Sims.shortName(it)})" } ?: ""
     }
 
     /**
      * Interrogates unconditional forwarding (*#21#). If the carrier's answer mentions the
      * destination number, forwarding is on. Otherwise it's marked as not confirmed.
      */
-    private fun verify(ctx: Context, number: String, simId: String) {
-        val p = Prefs(ctx)
+    private fun verify(ctx: Context, number: String, sim: String) {
+        val p = Prefs(ctx, sim)
         val tail = number.filter(Char::isDigit).takeLast(7)
-        val asked = dial(ctx, "*#21#", simId) { ok, msg ->
+        val asked = dial(ctx, "*#21#", sim) { ok, msg ->
             val digits = msg.filter(Char::isDigit)
             val confirmed = ok && tail.isNotEmpty() && digits.contains(tail)
             p.callState = if (confirmed) "ok" else "failed"
-            if (confirmed) p.log("Carrier confirms calls go to $number")
+            if (confirmed) p.log("Carrier confirms calls go to $number" + simTag(ctx, sim))
             else p.appliedCalls = false // forget it so Try again / the next change re-sends
             RelayService.refreshIfRunning(ctx)
         }
@@ -119,89 +141,93 @@ object Forwarding {
     }
 
     /** Re-sends the forwarding code even if Relay thinks it's already applied. */
-    fun retry(ctx: Context) {
-        Prefs(ctx).appliedCalls = false
-        reconcile(ctx)
+    fun retry(ctx: Context, sim: String = currentSim(ctx)) {
+        Prefs(ctx, sim).appliedCalls = false
+        reconcileSim(ctx, sim)
     }
 
     /** User set forwarding themselves (dialer fallback): record it as applied and confirmed. */
-    fun markConfirmed(ctx: Context, on: Boolean) {
-        val p = Prefs(ctx)
+    fun markConfirmed(ctx: Context, on: Boolean, sim: String = currentSim(ctx)) {
+        val p = Prefs(ctx, sim)
         if (on) {
             p.appliedCalls = true
             p.appliedNumber = clean(p.number)
-            p.appliedOn = onCode(ctx)
-            p.appliedSim = p.simId
+            p.appliedOn = onCode(ctx, sim)
+            p.appliedSim = sim
             p.appliedOff = p.offTemplate
             p.callState = "ok"
-            p.log("Calls forwarding to ${clean(p.number)} (set in dialer)")
+            p.log("Calls forwarding to ${clean(p.number)} (set in dialer)" + simTag(ctx, sim))
         } else {
             p.appliedCalls = false
             p.appliedNumber = ""
             p.callState = ""
-            p.log("Call forwarding cleared (in dialer)")
+            p.log("Call forwarding cleared (in dialer)" + simTag(ctx, sim))
         }
         RelayService.refreshIfRunning(ctx)
     }
 
     /** The code that would turn forwarding on, for the dialer fallback. */
-    fun onCode(ctx: Context): String {
-        val p = Prefs(ctx)
+    fun onCode(ctx: Context, sim: String = currentSim(ctx)): String {
+        val p = Prefs(ctx, sim)
         return p.onTemplate.replace("{n}", codeNumber(p.number))
     }
 
     /** Asks the carrier for the current forwarding state (*#21#). Result lands in the activity log. */
-    fun askCarrier(ctx: Context) {
-        val p = Prefs(ctx)
-        dial(ctx, "*#21#", p.simId) { ok, msg ->
+    fun askCarrier(ctx: Context, sim: String = currentSim(ctx)) {
+        val p = Prefs(ctx, sim)
+        dial(ctx, "*#21#", sim) { ok, msg ->
             p.log(if (ok) "Carrier says: ${msg.ifBlank { "no details" }.take(90)}" else "Carrier didn't answer the status check")
         }
     }
 
-    /** Brings carrier call forwarding in line with what the settings say it should be. */
-    @Synchronized
+    /** Brings carrier call forwarding in line with the settings, for every SIM. */
     fun reconcile(ctx: Context) {
-        val p = Prefs(ctx)
+        allSims(ctx).forEach { reconcileSim(ctx, it) }
+    }
+
+    /** Brings one SIM's call forwarding in line with its settings. */
+    @Synchronized
+    fun reconcileSim(ctx: Context, sim: String) {
+        val p = Prefs(ctx, sim)
         val s = p.snapshot()
         val number = clean(s.number)
         val want = s.forwardCalls && isLive(s, isCharging(ctx))
 
         if (!want) {
-            if (p.appliedCalls) clear(ctx, p)
+            if (p.appliedCalls) clear(ctx, p, sim)
             return
         }
-        if (p.appliedCalls && p.appliedSim != s.simId) clear(ctx, p)
         val code = p.onTemplate.replace("{n}", codeNumber(number))
         if (!p.appliedCalls || p.appliedNumber != number || p.appliedOn != code) {
             val service = code.startsWith("*") || code.startsWith("#")
             if (service) p.callState = "pending"
-            val sent = dial(ctx, code, s.simId) { ok, _ ->
+            val sent = dial(ctx, code, sim) { ok, _ ->
                 if (ok) {
                     p.callState = "ok"
                     RelayService.refreshIfRunning(ctx)
                 } else {
                     // Some carriers (Jio over VoLTE) apply the code but report failure.
                     // Ask the carrier directly before believing it.
-                    verify(ctx, number, s.simId)
+                    verify(ctx, number, sim)
                 }
             }
             if (sent) {
                 p.appliedCalls = true
                 p.appliedNumber = number
                 p.appliedOn = code
-                p.appliedSim = s.simId
+                p.appliedSim = sim
                 p.appliedOff = p.offTemplate
                 if (!service) p.callState = "ok"
-                p.log("Calls forwarding to $number")
+                p.log("Calls forwarding to $number" + simTag(ctx, sim))
             } else {
                 p.callState = "failed"
             }
         }
     }
 
-    private fun clear(ctx: Context, p: Prefs) {
+    private fun clear(ctx: Context, p: Prefs, sim: String) {
         val off = p.appliedOff.ifBlank { p.offTemplate }
-        val sent = dial(ctx, off, p.appliedSim) { ok, _ ->
+        val sent = dial(ctx, off, sim) { ok, _ ->
             if (!ok) p.callState = "offfailed"
             RelayService.refreshIfRunning(ctx)
         }
@@ -209,7 +235,7 @@ object Forwarding {
             p.appliedCalls = false
             p.appliedNumber = ""
             p.callState = ""
-            p.log("Call forwarding cleared")
+            p.log("Call forwarding cleared" + simTag(ctx, sim))
         } else {
             p.callState = "offfailed"
         }
@@ -319,6 +345,18 @@ object Sims {
     } catch (e: SecurityException) {
         null
     }
+
+    /** Short carrier name: "Jio True5G | Jio" → "Jio", "BSNL MOBILE" → "BSNL". */
+    fun shortName(sim: Sim): String {
+        val noise = setOf("MOBILE", "TRUE5G", "5G", "4G", "LTE", "VOLTE", "TELECOM", "CELLULAR")
+        val part = sim.label.split('|').map { it.trim() }.lastOrNull { it.isNotEmpty() } ?: ""
+        val words = part.split(' ').filter { it.isNotBlank() && it.uppercase() !in noise }
+        return words.firstOrNull() ?: "SIM ${sim.slot}"
+    }
+
+    /** The SIM id for a subscription id (e.g. the SIM an SMS arrived on), or null. */
+    fun forSub(ctx: Context, subId: Int): String? =
+        if (subId < 0) null else list(ctx).firstOrNull { it.subId == subId }?.id
 
     /** Subscription id for a stored SIM id ("sub:<n>" or a calling-account id), or -1. */
     @SuppressLint("MissingPermission")

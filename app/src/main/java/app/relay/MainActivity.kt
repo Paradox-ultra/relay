@@ -242,7 +242,7 @@ fun RelayScreen() {
         Forwarding.turnOn(ctx)
     }
 
-    fun changed() { if (prefs.enabled) RelayService.start(ctx) }
+    fun changed() { if (Forwarding.anyEnabled(ctx)) RelayService.start(ctx) }
 
     val status = Forwarding.status(p, charging)
     val locked = p.enabled
@@ -299,18 +299,13 @@ fun RelayScreen() {
                 }
             }
             if (sims.size > 1) {
-                // SIM switch: left = first SIM, right = second. Switching while on moves
-                // forwarding to the other SIM (old one is cleared, new one set).
-                Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
+                                Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
+                    // Each SIM has its own forwarding; the switch only picks which one you're viewing.
                     SimToggle(
-                        names = sims.map { simName(it) },
+                        names = sims.map { Sims.shortName(it) },
+                        on = sims.map { sim -> remember(tick) { Prefs(ctx, sim.id).enabled } },
                         selected = sims.indexOfFirst { it.id == p.simId }.coerceAtLeast(0),
-                    ) { i ->
-                        if (sims[i].id != prefs.simId) {
-                            prefs.simId = sims[i].id
-                            changed()
-                        }
-                    }
+                    ) { i -> prefs.simId = sims[i].id }
                 }
             }
             Text(
@@ -829,16 +824,8 @@ private fun Note(text: String) {
     )
 }
 
-/** Short carrier name for the SIM switch: "Jio True5G | Jio" → "Jio", "BSNL MOBILE" → "BSNL". */
-private fun simName(sim: Sim): String {
-    val noise = setOf("MOBILE", "TRUE5G", "5G", "4G", "LTE", "VOLTE", "TELECOM", "CELLULAR")
-    val part = sim.label.split('|').map { it.trim() }.lastOrNull { it.isNotEmpty() } ?: ""
-    val words = part.split(' ').filter { it.isNotBlank() && it.uppercase() !in noise }
-    return words.firstOrNull() ?: "SIM ${sim.slot}"
-}
-
 @Composable
-private fun SimToggle(names: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+private fun SimToggle(names: List<String>, on: List<Boolean>, selected: Int, onSelect: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val segW = 104.dp
     val x by animateDpAsState(segW * selected, label = "simx")
@@ -866,7 +853,13 @@ private fun SimToggle(names: List<String>, selected: Int, onSelect: (Int) -> Uni
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(i) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(name, color = color, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (on.getOrElse(i) { false }) {
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(color))
+                            Spacer(Modifier.width(7.dp))
+                        }
+                        Text(name, color = color, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    }
                 }
             }
         }

@@ -1,0 +1,3 @@
+• Each SIM has its own forwarding: turn Jio and BSNL on or off separately, each with its own Forward to number
+• The top switch only changes which SIM you are viewing; a dot marks SIMs that are forwarding
+• Incoming texts are forwarded using the settings of the SIM they arrived on

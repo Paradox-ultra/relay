@@ -54,7 +54,7 @@ class RelayService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (!Prefs(this).enabled) {
+        if (!Forwarding.anyEnabled(this)) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -78,7 +78,23 @@ class RelayService : Service() {
     }
 
     private fun notification(): Notification {
-        val s = Forwarding.status(Prefs(this).snapshot(), Forwarding.isCharging(this))
+        val charging = Forwarding.isCharging(this)
+        val sims = Sims.list(this)
+        val on = Forwarding.allSims(this).filter { Prefs(this, it).enabled }
+        val s = if (sims.size > 1 && on.size > 1) {
+            // Several SIMs forwarding: one line per SIM.
+            val lines = on.map { id ->
+                val name = sims.firstOrNull { it.id == id }?.let { Sims.shortName(it) } ?: "SIM"
+                val st = Forwarding.status(Prefs(this, id).snapshot(), charging)
+                "$name: ${if (st.live) st.detail.substringAfter("→ ").let { "→ $it" } else st.title.lowercase()}"
+            }
+            Status("Forwarding on ${on.size} SIMs", lines.joinToString("  ·  "), true)
+        } else {
+            val id = on.firstOrNull() ?: Forwarding.currentSim(this)
+            val st = Forwarding.status(Prefs(this, id).snapshot(), charging)
+            val name = sims.takeIf { it.size > 1 }?.firstOrNull { it.id == id }?.let { Sims.shortName(it) }
+            if (name != null) st.copy(title = "${st.title} · $name") else st
+        }
         val stop = PendingIntent.getBroadcast(
             this, 1,
             Intent(this, StopReceiver::class.java).setAction(StopReceiver.ACTION_STOP),
@@ -110,7 +126,7 @@ class RelayService : Service() {
 
         /** Updates the notification text if the service is already running. */
         fun refreshIfRunning(ctx: Context) {
-            if (!Prefs(ctx).enabled) return
+            if (!Forwarding.anyEnabled(ctx)) return
             runCatching {
                 ContextCompat.startForegroundService(
                     ctx, Intent(ctx, RelayService::class.java).setAction(ACTION_REFRESH),

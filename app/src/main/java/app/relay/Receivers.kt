@@ -42,8 +42,10 @@ class SmsReceiver : BroadcastReceiver() {
             if (Remote.captureReply(ctx, from, body)) return@forEach // the other phone's status reply
             if (Remote.handle(ctx, from, body, sms)) return@forEach // commands are never forwarded
 
-            if (!Forwarding.smsLive(ctx)) return@forEach
-            val target = Forwarding.clean(prefs.number)
+            // Forward using the settings of the SIM this text arrived on.
+            val sim = Sims.forSub(ctx, subId) ?: Forwarding.currentSim(ctx)
+            if (!Forwarding.smsLive(ctx, sim)) return@forEach
+            val target = Forwarding.clean(Prefs(ctx, sim).number)
             if (Forwarding.sameNumber(from, target)) return@forEach // never bounce back
             try {
                 sms.sendMultipartTextMessage(target, null, sms.divideMessage("$from:\n$body"), null, null)
@@ -65,7 +67,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED ->
-                if (Prefs(ctx).enabled) runCatching { RelayService.start(ctx) }
+                if (Forwarding.anyEnabled(ctx)) runCatching { RelayService.start(ctx) }
         }
     }
 }
@@ -75,7 +77,7 @@ class StopReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action != ACTION_STOP) return
         val pending = goAsync()
-        Forwarding.turnOff(ctx)
+        Forwarding.turnOffAll(ctx)
         // Stay alive briefly so the carrier's reply can be logged.
         Handler(Looper.getMainLooper()).postDelayed({ pending.finish() }, 6000)
     }
