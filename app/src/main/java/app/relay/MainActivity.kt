@@ -191,7 +191,7 @@ fun RelayScreen() {
             hint = "Phone and SMS access are needed. Tap here to open App info, then Permissions."
         } else if (pendingOn) {
             hint = null
-            if (sims.size > 1) simDialog = "on" else Forwarding.turnOn(ctx)
+            Forwarding.turnOn(ctx)
         }
         pendingOn = false
     }
@@ -239,7 +239,7 @@ fun RelayScreen() {
             return
         }
         hint = null
-        if (sims.size > 1) simDialog = "on" else Forwarding.turnOn(ctx)
+        Forwarding.turnOn(ctx)
     }
 
     fun changed() { if (prefs.enabled) RelayService.start(ctx) }
@@ -299,13 +299,18 @@ fun RelayScreen() {
                 }
             }
             if (sims.size > 1) {
-                val current = sims.firstOrNull { it.id == p.simId } ?: sims.first()
-                val slot = current.slot.takeIf { it > 0 } ?: (sims.indexOf(current) + 1)
+                // SIM switch: left = first SIM, right = second. Switching while on moves
+                // forwarding to the other SIM (old one is cleared, new one set).
                 Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
-                    SimIsland(
-                        label = if (current.label.contains("SIM", ignoreCase = true)) current.label else "SIM $slot · ${current.label}",
-                        live = status.live,
-                    ) { simDialog = "switch" }
+                    SimToggle(
+                        names = sims.map { simName(it) },
+                        selected = sims.indexOfFirst { it.id == p.simId }.coerceAtLeast(0),
+                    ) { i ->
+                        if (sims[i].id != prefs.simId) {
+                            prefs.simId = sims[i].id
+                            changed()
+                        }
+                    }
                 }
             }
             Text(
@@ -822,6 +827,50 @@ private fun Note(text: String) {
         lineHeight = 19.sp,
         modifier = Modifier.padding(horizontal = 6.dp),
     )
+}
+
+/** Short carrier name for the SIM switch: "Jio True5G | Jio" → "Jio", "BSNL MOBILE" → "BSNL". */
+private fun simName(sim: Sim): String {
+    val noise = setOf("MOBILE", "TRUE5G", "5G", "4G", "LTE", "VOLTE", "TELECOM", "CELLULAR")
+    val part = sim.label.split('|').map { it.trim() }.lastOrNull { it.isNotEmpty() } ?: ""
+    val words = part.split(' ').filter { it.isNotBlank() && it.uppercase() !in noise }
+    return words.firstOrNull() ?: "SIM ${sim.slot}"
+}
+
+@Composable
+private fun SimToggle(names: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val segW = 104.dp
+    val x by animateDpAsState(segW * selected, label = "simx")
+    Box(
+        Modifier
+            .clip(CircleShape)
+            .background(cs.surface)
+            .border(1.dp, cs.outlineVariant, CircleShape)
+            .padding(4.dp),
+    ) {
+        Box(
+            Modifier
+                .offset(x = x)
+                .size(width = segW, height = 38.dp)
+                .clip(CircleShape)
+                .background(cs.primary)
+        )
+        Row {
+            names.forEachIndexed { i, name ->
+                val color by animateColorAsState(if (i == selected) cs.onPrimary else cs.onSurfaceVariant, label = "simtxt")
+                Box(
+                    Modifier
+                        .size(width = segW, height = 38.dp)
+                        .clip(CircleShape)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(i) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(name, color = color, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                }
+            }
+        }
+    }
 }
 
 @Composable

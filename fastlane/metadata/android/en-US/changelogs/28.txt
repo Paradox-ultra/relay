@@ -1,0 +1,2 @@
+• SIM switch at the top: tap Jio or BSNL (carrier names, no SIM 1 / SIM 2)
+• Turning on no longer asks which SIM
