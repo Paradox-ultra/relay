@@ -12,8 +12,8 @@ android {
         applicationId = "app.relay.forward"
         minSdk = 34          // Android 14+
         targetSdk = 35
-        versionCode = 24
-        versionName = "3.2"
+        versionCode = 25
+        versionName = "3.2.1"
         // Pure Kotlin, no native code: runs on 32-bit (armeabi-v7a) and 64-bit phones alike.
     }
 

@@ -1,0 +1,1 @@
+• SIM pill also shows before Phone permission is granted (tap to allow)

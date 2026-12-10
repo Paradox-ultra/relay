@@ -284,6 +284,20 @@ fun RelayScreen() {
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         if (pg == null) {
+            // Dual-SIM hardware but no Phone permission yet: the SIM list is hidden from apps,
+            // so show the pill anyway and ask for access when tapped.
+            val dualSlots = remember {
+                runCatching { ctx.getSystemService(android.telephony.TelephonyManager::class.java).activeModemCount }
+                    .getOrDefault(1) > 1
+            }
+            if (sims.size <= 1 && dualSlots && android.Manifest.permission.READ_PHONE_STATE in missing) {
+                Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
+                    SimIsland(label = "Choose SIM", live = false) {
+                        pendingOn = false
+                        permLauncher.launch(Perms.toRequest(ctx))
+                    }
+                }
+            }
             if (sims.size > 1) {
                 val current = sims.firstOrNull { it.id == p.simId } ?: sims.first()
                 val slot = sims.indexOf(current) + 1
