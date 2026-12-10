@@ -300,7 +300,7 @@ fun RelayScreen() {
             }
             if (sims.size > 1) {
                 val current = sims.firstOrNull { it.id == p.simId } ?: sims.first()
-                val slot = sims.indexOf(current) + 1
+                val slot = current.slot.takeIf { it > 0 } ?: (sims.indexOf(current) + 1)
                 Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
                     SimIsland(
                         label = if (current.label.contains("SIM", ignoreCase = true)) current.label else "SIM $slot · ${current.label}",
@@ -741,6 +741,11 @@ fun RelayScreen() {
                     DiagLine("Phone", state(android.Manifest.permission.CALL_PHONE))
                     DiagLine("Notifications", if (notifOk) "Allowed" else "Off")
                     DiagLine("Battery", if (batteryOk) "Unrestricted" else "Restricted")
+                    DiagLine(
+                        "SIMs found",
+                        if (sims.isEmpty()) "None (Phone permission?)"
+                        else "${sims.size}: " + sims.joinToString(", ") { "SIM ${it.slot} ${it.label}" },
+                    )
                     DiagLine("Last activity", p.lastEvent.ifBlank { "None yet" })
                     DiagLine("Last SMS seen", p.lastSmsSeen.ifBlank { "None yet" })
                     DiagLine("Last command", p.lastRemote.ifBlank { "None yet" })
@@ -880,7 +885,7 @@ private fun SimChooser(
                     }
                     Spacer(Modifier.width(14.dp))
                     Column {
-                        Text("SIM ${i + 1}", color = cs.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text("SIM ${sim.slot.takeIf { it > 0 } ?: (i + 1)}", color = cs.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                         Text(sim.label, color = cs.onSurfaceVariant, fontSize = 13.sp)
                     }
                 }

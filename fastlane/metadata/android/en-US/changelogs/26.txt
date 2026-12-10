@@ -1,0 +1,2 @@
+• Detects both SIMs reliably on Samsung phones (reads the active SIM slots)
+• Troubleshooting shows which SIMs Relay found

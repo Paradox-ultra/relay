@@ -196,10 +196,10 @@ object Forwarding {
         return try {
             if (isServiceCode) {
                 var tm = ctx.getSystemService(TelephonyManager::class.java)
-                if (handle != null) {
-                    val subId = tm.getSubscriptionId(handle)
-                    if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) tm = tm.createForSubscriptionId(subId)
-                }
+                val subId = Sims.subId(ctx, simId).takeIf { it >= 0 }
+                    ?: handle?.let { runCatching { tm.getSubscriptionId(it) }.getOrNull() }
+                    ?: SubscriptionManager.INVALID_SUBSCRIPTION_ID
+                if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) tm = tm.createForSubscriptionId(subId)
                 tm.sendUssdRequest(code, object : TelephonyManager.UssdResponseCallback() {
                     override fun onReceiveUssdResponse(t: TelephonyManager, request: String, response: CharSequence) {
                         val msg = response.toString().trim()
@@ -224,26 +224,71 @@ object Forwarding {
     }
 }
 
-data class Sim(val id: String, val label: String)
+data class Sim(val id: String, val label: String, val subId: Int = -1, val slot: Int = 0)
 
 object Sims {
+    /**
+     * Active SIMs, one per slot. Reads the active subscription list (reliable on Samsung,
+     * where the "can make calls" list can leave a SIM out) and matches each SIM to its
+     * calling account when there is one.
+     */
     @SuppressLint("MissingPermission")
-    fun list(ctx: Context): List<Sim> = try {
-        val tm = ctx.getSystemService(TelecomManager::class.java)
-        tm.callCapablePhoneAccounts.mapIndexed { i, h ->
-            val label = tm.getPhoneAccount(h)?.label?.toString()?.takeIf { it.isNotBlank() }
-            Sim(h.id, label ?: "SIM ${i + 1}")
+    fun list(ctx: Context): List<Sim> {
+        val handles = try {
+            ctx.getSystemService(TelecomManager::class.java).callCapablePhoneAccounts
+        } catch (e: SecurityException) {
+            emptyList()
         }
-    } catch (e: SecurityException) {
-        emptyList()
+        val tm = ctx.getSystemService(TelephonyManager::class.java)
+        val subs = try {
+            ctx.getSystemService(SubscriptionManager::class.java).activeSubscriptionInfoList.orEmpty()
+        } catch (e: SecurityException) {
+            emptyList()
+        }
+        if (subs.isNotEmpty()) {
+            return subs.sortedBy { it.simSlotIndex }.map { info ->
+                val h = handles.firstOrNull { runCatching { tm.getSubscriptionId(it) }.getOrNull() == info.subscriptionId }
+                val label = (info.carrierName?.toString()?.takeIf { it.isNotBlank() }
+                    ?: info.displayName?.toString()?.takeIf { it.isNotBlank() }
+                    ?: "SIM ${info.simSlotIndex + 1}")
+                Sim(h?.id ?: "sub:${info.subscriptionId}", label, info.subscriptionId, info.simSlotIndex + 1)
+            }
+        }
+        return try {
+            val telecom = ctx.getSystemService(TelecomManager::class.java)
+            handles.mapIndexed { i, h ->
+                val label = telecom.getPhoneAccount(h)?.label?.toString()?.takeIf { it.isNotBlank() }
+                Sim(h.id, label ?: "SIM ${i + 1}", runCatching { tm.getSubscriptionId(h) }.getOrDefault(-1), i + 1)
+            }
+        } catch (e: SecurityException) {
+            emptyList()
+        }
     }
 
     @SuppressLint("MissingPermission")
     fun handle(ctx: Context, id: String): PhoneAccountHandle? = try {
         val all = ctx.getSystemService(TelecomManager::class.java).callCapablePhoneAccounts
-        all.firstOrNull { it.id == id } ?: all.singleOrNull()
+        all.firstOrNull { it.id == id }
+            ?: subId(ctx, id).takeIf { it >= 0 }?.let { sub ->
+                val tm = ctx.getSystemService(TelephonyManager::class.java)
+                all.firstOrNull { runCatching { tm.getSubscriptionId(it) }.getOrNull() == sub }
+            }
+            ?: all.singleOrNull()
     } catch (e: SecurityException) {
         null
+    }
+
+    /** Subscription id for a stored SIM id ("sub:<n>" or a calling-account id), or -1. */
+    @SuppressLint("MissingPermission")
+    fun subId(ctx: Context, id: String): Int {
+        if (id.startsWith("sub:")) return id.removePrefix("sub:").toIntOrNull() ?: -1
+        return try {
+            val h = ctx.getSystemService(TelecomManager::class.java).callCapablePhoneAccounts.firstOrNull { it.id == id }
+                ?: return -1
+            ctx.getSystemService(TelephonyManager::class.java).getSubscriptionId(h)
+        } catch (e: Exception) {
+            -1
+        }
     }
 }
 
