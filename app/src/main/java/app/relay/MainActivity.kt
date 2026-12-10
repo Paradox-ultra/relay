@@ -384,14 +384,15 @@ fun RelayScreen() {
             if (onFailed || offFailed) {
                 Section {
                     Text(
-                        if (onFailed) "Your carrier didn't accept call forwarding" else "Your carrier didn't confirm forwarding is off",
+                        if (onFailed) "Your carrier didn't confirm call forwarding" else "Your carrier didn't confirm forwarding is off",
                         color = cs.onSurface,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Medium,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Some carriers only take the code from the phone's own dialer. Tap Use dialer, press call, then come back and tap Done.",
+                        "It may still be on: check Advanced → Call settings → Always forward. If it shows your number, tap Done. " +
+                            "If not, tap Use dialer, press call, then come back and tap Done.",
                         color = cs.onSurfaceVariant,
                         fontSize = 13.sp,
                         lineHeight = 18.sp,

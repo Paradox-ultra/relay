@@ -55,7 +55,7 @@ object Forwarding {
             !s.enabled -> Status("Off", "Everything rings here.", false)
             clean(s.number).length < 6 -> Status("No number", "Choose who to forward to.", false)
             isLive(s, charging) && s.forwardCalls && s.callState == "failed" ->
-                Status("Not confirmed", "Your carrier didn't accept call forwarding.", false)
+                Status("Not confirmed", "Your carrier didn't confirm call forwarding.", false)
             isLive(s, charging) && s.forwardCalls && s.callState == "pending" ->
                 Status("Setting up", "Waiting for your carrier to confirm…", false)
             isLive(s, charging) -> Status("Forwarding", "$what → ${s.label}", true)
@@ -78,6 +78,28 @@ object Forwarding {
         reconcile(ctx)
         if (!p.appliedCalls) p.log(if (source.isEmpty()) "Turned off" else "Turned off $source")
         RelayService.stop(ctx)
+    }
+
+    /**
+     * Interrogates unconditional forwarding (*#21#). If the carrier's answer mentions the
+     * destination number, forwarding is on. Otherwise it's marked as not confirmed.
+     */
+    private fun verify(ctx: Context, number: String, simId: String) {
+        val p = Prefs(ctx)
+        val tail = number.filter(Char::isDigit).takeLast(7)
+        val asked = dial(ctx, "*#21#", simId) { ok, msg ->
+            val digits = msg.filter(Char::isDigit)
+            val confirmed = ok && tail.isNotEmpty() && digits.contains(tail)
+            p.callState = if (confirmed) "ok" else "failed"
+            if (confirmed) p.log("Carrier confirms calls go to $number")
+            else p.appliedCalls = false // forget it so Try again / the next change re-sends
+            RelayService.refreshIfRunning(ctx)
+        }
+        if (!asked) {
+            p.callState = "failed"
+            p.appliedCalls = false
+            RelayService.refreshIfRunning(ctx)
+        }
     }
 
     /** Re-sends the forwarding code even if Relay thinks it's already applied. */
@@ -138,10 +160,14 @@ object Forwarding {
             val service = code.startsWith("*") || code.startsWith("#")
             if (service) p.callState = "pending"
             val sent = dial(ctx, code, s.simId) { ok, _ ->
-                p.callState = if (ok) "ok" else "failed"
-                // Not accepted: forget it so Try again / the next change re-sends.
-                if (!ok) p.appliedCalls = false
-                RelayService.refreshIfRunning(ctx)
+                if (ok) {
+                    p.callState = "ok"
+                    RelayService.refreshIfRunning(ctx)
+                } else {
+                    // Some carriers (Jio over VoLTE) apply the code but report failure.
+                    // Ask the carrier directly before believing it.
+                    verify(ctx, number, s.simId)
+                }
             }
             if (sent) {
                 p.appliedCalls = true

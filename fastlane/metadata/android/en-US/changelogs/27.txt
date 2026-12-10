@@ -1,0 +1,1 @@
+• When the carrier reports a failure, Relay double-checks with *#21# before showing "Not confirmed"
