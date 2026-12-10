@@ -126,16 +126,16 @@ object Forwarding {
         val p = Prefs(ctx, sim)
         val tail = number.filter(Char::isDigit).takeLast(7)
         val asked = dial(ctx, "*#21#", sim) { ok, msg ->
+            if (p.callState != "pending") return@dial // settled meanwhile: keep it
             val digits = msg.filter(Char::isDigit)
             val confirmed = ok && tail.isNotEmpty() && digits.contains(tail)
+            // Refused stays refused until you tap Try again; it is not re-sent by itself.
             p.callState = if (confirmed) "ok" else "failed"
             if (confirmed) p.log("Carrier confirms calls go to $number" + simTag(ctx, sim))
-            else p.appliedCalls = false // forget it so Try again / the next change re-sends
             RelayService.refreshIfRunning(ctx)
         }
-        if (!asked) {
+        if (!asked && p.callState == "pending") {
             p.callState = "failed"
-            p.appliedCalls = false
             RelayService.refreshIfRunning(ctx)
         }
     }
@@ -198,10 +198,14 @@ object Forwarding {
             return
         }
         val code = p.onTemplate.replace("{n}", codeNumber(number))
-        if (!p.appliedCalls || p.appliedNumber != number || p.appliedOn != code) {
+        // Already sent for this number (confirmed, pending or refused): never re-send on our own.
+        // Only a new number, turning off and on, or Try again sends the code again.
+        if (p.appliedCalls && p.appliedNumber == number) return
+        run {
             val service = code.startsWith("*") || code.startsWith("#")
             if (service) p.callState = "pending"
             val sent = dial(ctx, code, sim) { ok, _ ->
+                if (p.callState != "pending") return@dial // already settled (e.g. Done, it's set)
                 if (ok) {
                     p.callState = "ok"
                     RelayService.refreshIfRunning(ctx)

@@ -1,0 +1,2 @@
+• Each SIM has its own forwarding; the top switch only changes which SIM you see
+• Once your carrier confirms, it stays Forwarding until you turn it off (no more automatic re-sends)
